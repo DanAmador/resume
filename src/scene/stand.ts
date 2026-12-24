@@ -3,6 +3,7 @@ import {
   Mesh, type MeshStandardNodeMaterial, Shape, TorusGeometry, Vector2,
 } from 'three/webgpu';
 import type { Pose } from '../chapters';
+import { greyOutput, spilledOutput } from '../crow/ink';
 import { range } from '../math';
 import { standard } from '../screenOutput';
 
@@ -28,6 +29,9 @@ const MATERIALS = {
   ink: standard({ color: '#2a2c2a', roughness: .7 }),
   hot: standard({ color: '#e4481f', roughness: .45 }),
 };
+
+for (const material of Object.values(MATERIALS)) material.outputNode = greyOutput;
+MATERIALS.stone.outputNode = spilledOutput;
 
 function solid(geometry: BufferGeometry, material: MeshStandardNodeMaterial) {
   const mesh = new Mesh(geometry, material);
@@ -87,6 +91,8 @@ export function createStand() {
     [0, -.4], [1.44, -.4], [1.46, -.38], [1.46, -.33], [1.42, -.29], [1.36, -.27], [0, -.27],
   ]), MATERIALS.iron);
 
+  deck.userData.outlined = base.userData.outlined = true; // in ink
+
   const pinion = new Group();
   const distance = RING.radius + PINION.radius;
   pinion.position.set(Math.cos(PINION_ANGLE) * distance, GEAR_Y, -Math.sin(PINION_ANGLE) * distance);
@@ -100,9 +106,9 @@ export function createStand() {
 
   return {
     group,
-    update({ open, splat }: Pose, turn: number) {
-      group.position.y = STAND_TOP - open * 9 - splat * 7;
-      group.visible = open < .6 && splat < .7;
+    update({ open, splat, alien }: Pose, turn: number) {
+      group.position.y = STAND_TOP - open * 9 - (splat + alien) * 7;
+      group.visible = open < .6 && splat + alien < .7;
       table.rotation.y = turn;
       pinion.rotation.y = PINION_PHASE - turn * RING.teeth / PINION.teeth;
     },

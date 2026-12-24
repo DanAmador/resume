@@ -1,4 +1,4 @@
-import { Group, Mesh, type Object3D } from 'three/webgpu';
+import { Group, Mesh, type Vector3 } from 'three/webgpu';
 import { gear } from '../crow/geometry';
 import { prefersReducedMotion } from '../dom';
 import { clamp, ease, range, vec } from '../math';
@@ -11,7 +11,7 @@ const FADE_OUT = 2;
 const SPIN = 5; // radians a second
 
 /** Easter egg: circle the cursor and the crow gets dizzy. Loose gears orbit its head until it recovers. */
-export function createDizzy(head: Object3D) {
+export function createDizzy() {
   const gears = new Group();
   const metals = [
     standard({ color: '#c1924a', metalness: 1, roughness: .3 }),
@@ -23,7 +23,6 @@ export function createDizzy(head: Object3D) {
 
   let startedAt = -SECONDS;
   let direction = 1;
-  const center = vec(0, 0);
 
   const dizzy = {
     gears,
@@ -53,16 +52,15 @@ export function createDizzy(head: Object3D) {
       dizzy.phase = age * SPIN * direction;
     },
 
-    /** Call once the head is in place. */
-    placeGears() {
+    /** Puts the gears around a point above the head, in world space. */
+    placeGears(center: Vector3) {
       gears.visible = dizzy.level > .01;
       if (!gears.visible) return;
-      head.getWorldPosition(center);
       gears.children.forEach((child, i) => {
         const angle = -dizzy.phase * .7 + i / gears.children.length * Math.PI * 2;
         child.position.set(
-          center.x + .2 + Math.cos(angle) * .68,
-          center.y + .78 + Math.sin(angle * 2 + i) * .05,
+          center.x + Math.cos(angle) * .68,
+          center.y + Math.sin(angle * 2 + i) * .05,
           center.z + Math.sin(angle) * .68,
         );
         child.rotation.set(.5 * Math.sin(angle), -angle, dizzy.phase * 1.5);

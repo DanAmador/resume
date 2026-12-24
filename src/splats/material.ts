@@ -32,7 +32,7 @@ const turnY = (v: Vec3, angle: Float) => vec3(
 
 /** Simple lighting, with a blue-to-violet film standing in for iridescence. */
 function shadeCrow(position: Vec3, normal: Vec3, tint: Vec3, partColor: Node<'vec4'>) {
-  const unpaintedSkin = partColor.a;
+  const plainSkin = partColor.a;
   const view = normalize(cameraPosition.sub(position));
   const facing = select(dot(normal, view).lessThan(0), normal.negate(), normal);
   const fresnel = max(dot(facing, view), 0).oneMinus();
@@ -41,8 +41,8 @@ function shadeCrow(position: Vec3, normal: Vec3, tint: Vec3, partColor: Node<'ve
   const specular = pow(max(dot(facing, halfway), 0), 18);
   const film = mix(vec3(.004, .045, .075), vec3(.06, .018, .12), smoothstep(.15, .8, fresnel));
   const color = partColor.rgb.mul(diffuse.mul(1.1).add(.35)).mul(tint)
-    .add(film.mul(unpaintedSkin).mul(diffuse.add(.35)).mul(tint))
-    .add(vec3(.75, .85, 1).mul(specular).mul(mix(.75, tint.r.mul(.3), unpaintedSkin)));
+    .add(film.mul(plainSkin).mul(diffuse.add(.35)).mul(tint))
+    .add(vec3(.75, .85, 1).mul(specular).mul(mix(.75, tint.r.mul(.3), plainSkin)));
   return { color, facing };
 }
 
@@ -51,7 +51,7 @@ const shadeLandscape = (normal: Vec3, tint: Vec3) =>
 
 /**
  * `splatData` has four texels a splat: see packSplats(). `partData` has five a part:
- * the matrix columns, then the colour with 1 in alpha for unpainted skin.
+ * the matrix columns, then the colour with 1 in alpha for plain skin.
  */
 export function createSplatMaterial(splatData: DataTexture, partData: DataTexture): NodeMaterial {
   const width = splatData.image.width;

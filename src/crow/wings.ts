@@ -1,6 +1,6 @@
 import type { Vector3 } from 'three/webgpu';
 import { clamp, mix, range, vec } from '../math';
-import type { AddPart } from './assembly';
+import type { AddPart, Assembly } from './assembly';
 import { torso } from './body';
 import { ball, plate, rod, type Surface } from './geometry';
 import type { MaterialName } from './materials';
@@ -105,7 +105,9 @@ function addWing(add: AddPart, side: number) {
   }
 }
 
-export function addWings(add: AddPart) {
+export function addWings({ add, startCommunity }: Assembly) {
+  startCommunity('rightWing');
   addWing(add, 1);
+  startCommunity('leftWing');
   addWing(add, -1);
 }

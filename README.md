@@ -24,7 +24,7 @@ The custom domain is set in the repo under Settings, Pages. Workflow deployments
 | A | `@` | `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153` |
 | CNAME | `www` | `danamador.github.io` |
 
-`camino.drevolan.com` needs its own repo and `CNAME` record, because a Pages site serves one custom domain.
+`camino.drevolan.com` and `alien.drevolan.com` each need their own repo and `CNAME` record, because a Pages site serves one custom domain.
 
 ## Where things are
 
@@ -33,10 +33,10 @@ The custom domain is set in the repo under Settings, Pages. Workflow deployments
 | `index.html` | All text, one `<section>` per chapter |
 | `src/main.ts` | Wires everything together; the frame loop |
 | `src/chapters.ts` | What the crow does in each chapter |
-| `src/crow/` | Generates the 272 parts |
+| `src/crow/` | Generates the 272 parts, and the ink and alien looks |
 | `src/splats/` | Gaussian splat renderer, crow cloud, landscape |
 | `src/screenOutput.ts` | Tone mapping and colour conversion, shared by all materials |
-| `src/scene/` | Stage, turntable, pointer, gaze, feet, moods, part movement, graph edges, lens |
+| `src/scene/` | Stage, turntable, pointer, gaze, feet, moods, crop circles, part movement, community graph, lens |
 
 ## Licences
 

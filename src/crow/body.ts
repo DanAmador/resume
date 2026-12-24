@@ -1,6 +1,6 @@
 import { CatmullRomCurve3, TorusGeometry, TubeGeometry } from 'three/webgpu';
 import { mix, range, vec } from '../math';
-import type { AddPart } from './assembly';
+import type { AddPart, Assembly } from './assembly';
 import { ball, gear, loft, plate, rod, type Surface } from './geometry';
 
 /** The torso, tail to neck. The wings are laid over it. */
@@ -79,9 +79,12 @@ function addGears(add: AddPart) {
   });
 }
 
-export function addBody(add: AddPart) {
+export function addBody({ add, startCommunity }: Assembly) {
+  startCommunity('body');
   addArmour(add);
+  startCommunity('skeleton');
   addSkeleton(add);
+  startCommunity('drive');
   addHeart(add);
   addGears(add);
 }

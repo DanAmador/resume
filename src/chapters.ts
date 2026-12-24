@@ -2,12 +2,14 @@ import { clamp, ease, mix } from './math';
 
 /** One column per <section> in index.html. */
 const TRACKS = {
-  //        whole  job   graph paint splat contact
-  open:    [0,     .5,   1,    1,    0,    0],
-  graph:   [0,     0,    1,    0,    0,    0],
-  paint:   [0,     0,    0,    1,    0,    0],
-  splat:   [0,     0,    0,    0,    1,    0],
-  turn:    [-.42,  -.75, -.15, .55,  -.42, -.42],
+  //        whole  job   graph paint  splat alien contact
+  open:    [0,     0,    1,    0,    0,    0,    0],
+  graph:   [0,     0,    1,    0,    0,    0,    0],
+  paint:   [0,     0,    0,    1,    0,    0,    0],
+  splat:   [0,     0,    0,    0,    1,    0,    0],
+  alien:   [0,     0,    0,    0,    0,    1,    0],
+  gloom:   [0,     1,   0,    0,    0,    0,    0],
+  turn:    [-.42,  -.5,  -.15, -.5, -.42, -.8, -.42],
 };
 
 export type Pose = Record<keyof typeof TRACKS, number>;
@@ -36,6 +38,8 @@ export function poseAt(progress: number): Pose {
     graph: at(TRACKS.graph),
     paint: at(TRACKS.paint),
     splat: at(TRACKS.splat),
+    alien: at(TRACKS.alien),
+    gloom: at(TRACKS.gloom),
     turn: at(TRACKS.turn),
   };
 }

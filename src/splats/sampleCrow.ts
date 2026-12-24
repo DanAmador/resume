@@ -24,7 +24,10 @@ function rimShade({ nu, nv }: PlateInfo, triangle: number): number {
   return j === 0 || j === nv - 1 || i >= nu - 1 ? .32 : 1.12;
 }
 
-function collectTriangles(parts: Part[]): Triangle[] {
+/** Anything with a surface to sample and a matrix to follow. */
+export type SplatSource = Pick<Part, 'mesh' | 'isSkin'>;
+
+function collectTriangles(parts: SplatSource[]): Triangle[] {
   const triangles: Triangle[] = [];
   let cumulative = 0;
   parts.forEach(({ mesh, isSkin }, part) => {
@@ -49,7 +52,7 @@ function collectTriangles(parts: Part[]): Triangle[] {
 }
 
 /** Spreads splats evenly over the crow's surface. Each belongs to a part and moves with it. */
-export function sampleCrow(parts: Part[], count: number, random: Random): Splat[] {
+export function sampleCrow(parts: SplatSource[], count: number, random: Random): Splat[] {
   const triangles = collectTriangles(parts);
   const total = triangles[triangles.length - 1].cumulative;
   const baseSize = Math.sqrt(total / count) * .86;

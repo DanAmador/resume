@@ -10,6 +10,7 @@ import { byId, viewWidth } from '../dom';
 import { clamp } from '../math';
 import { toSRGB } from '../screenOutput';
 import type { Splats } from '../splats';
+import type { Field } from './field';
 import { isNarrow } from './stage';
 
 export type LensMode = 'xray' | 'wire' | 'normal' | 'splat';
@@ -42,8 +43,13 @@ const VIEWS: Record<LensMode, View> = {
 };
 const XRAY_INSIDES = xray('#ffd9a0', .13);
 
-/** Room the mode buttons and their labels need beside the lens. */
-const MODES_WIDTH = 120;
+const NAMES: Record<LensMode, string> = { xray: 'X-ray', wire: 'Wireframe', normal: 'Normals', splat: 'Splats' };
+const MODES = Object.keys(NAMES) as LensMode[];
+
+/** Room the label needs beside the lens. */
+const LABEL_WIDTH = 110;
+/** How far above a finger the lens sits, in pixels. */
+const TOUCH_LIFT = 90;
 
 const ARROW_STEPS: Record<string, [number, number]> = {
   ArrowLeft: [-24, 0],
@@ -77,60 +83,34 @@ interface LensOptions {
   camera: PerspectiveCamera;
   crow: Object3D;
   stand: Object3D;
+  field: Field;
   /** Things the lens leaves out. */
   hidden: Object3D[];
   splats: Splats;
 }
 
-/** A round lens that draws the scene a second time in another way. */
-export function createLens({ renderer, scene, camera, crow, stand, hidden, splats }: LensOptions) {
+/** A round lens that draws the scene a second time in another way. Closed until open() is called. */
+export function createLens({ renderer, scene, camera, crow, stand, field, hidden, splats }: LensOptions) {
   const element = byId('lens');
-  const ring = element.querySelector<HTMLButtonElement>('.ring')!;
-  const modeButtons = element.querySelectorAll<HTMLButtonElement>('[data-mode]');
+  const label = element.querySelector('span')!;
   const target = new RenderTarget(4, 4, { samples: 4, type: HalfFloatType });
   const porthole = createPorthole(target);
   scene.add(porthole.mesh);
 
   const meshes: Mesh[] = [];
-  for (const root of [crow, stand]) root.traverse(o => { if (o instanceof Mesh) meshes.push(o); });
+  for (const root of [crow, stand, field.soil]) root.traverse(o => { if (o instanceof Mesh) meshes.push(o); });
 
-  let mode: LensMode = 'xray';
+  let mode: LensMode = 'splat'; // so the first one is x-ray
+  let isOpen = false;
   let x = 0, y = 0;
-  let movedByUser = false;
-  let grabOffset: [number, number] | null = null;
 
   function place(nextX: number, nextY: number) {
     x = clamp(nextX, 30, viewWidth() - 30);
     y = clamp(nextY, 60, innerHeight - 60);
-    element.style.transform = `translate(${x}px,${y}px)`;
-    // keep the mode buttons and their labels on screen
-    element.classList.toggle('modes-left', x + ring.offsetWidth / 2 + MODES_WIDTH > viewWidth());
+    element.style.translate = `${x}px ${y}px`;
+    // keep the label on screen
+    element.classList.toggle('label-left', x + element.offsetWidth / 2 + LABEL_WIDTH > viewWidth());
   }
-
-  function setMode(next: LensMode) {
-    mode = next;
-    for (const b of modeButtons) b.setAttribute('aria-pressed', String(b.dataset.mode === next));
-  }
-
-  ring.addEventListener('pointerdown', event => {
-    grabOffset = [event.clientX - x, event.clientY - y];
-    movedByUser = true;
-    ring.setPointerCapture(event.pointerId);
-  });
-  ring.addEventListener('pointermove', event => {
-    if (grabOffset) place(event.clientX - grabOffset[0], event.clientY - grabOffset[1]);
-  });
-  const release = () => { grabOffset = null; };
-  ring.addEventListener('pointerup', release);
-  ring.addEventListener('pointercancel', release);
-  ring.addEventListener('keydown', event => {
-    const step = ARROW_STEPS[event.key];
-    if (!step) return;
-    event.preventDefault();
-    movedByUser = true;
-    place(x + step[0], y + step[1]);
-  });
-  for (const b of modeButtons) b.addEventListener('click', () => setMode(b.dataset.mode as LensMode));
 
   // scene.overrideMaterial won't do: it takes `transparent` from the material it replaces
   function renderWith(material: Material) {
@@ -173,31 +153,62 @@ export function createLens({ renderer, scene, camera, crow, stand, hidden, splat
   }
 
   return {
-    setMode,
-    needsSplats: () => mode === 'splat',
+    needsSplats: () => isOpen && mode === 'splat',
+
+    /** Opens in its usual place, in the given mode or the one after the last. */
+    open(next: LensMode = MODES[(MODES.indexOf(mode) + 1) % MODES.length]) {
+      isOpen = true;
+      mode = next;
+      label.textContent = NAMES[mode];
+      element.classList.add('open');
+      if (isNarrow()) place(viewWidth() * .56, innerHeight * .33);
+      else place(viewWidth() * .765, innerHeight * .42);
+    },
+
+    close() {
+      isOpen = false;
+      element.classList.remove('open');
+    },
+
+    /** Moves it to a point on the page, or above the finger that is on it. */
+    follow(nextX: number, nextY: number, touch: boolean) {
+      place(nextX, nextY - (touch ? TOUCH_LIFT : 0));
+    },
+
+    /** An arrow key moves it. Returns whether the key was one. */
+    nudge(key: string): boolean {
+      const step = ARROW_STEPS[key];
+      if (isOpen && step) place(x + step[0], y + step[1]);
+      return isOpen && !!step;
+    },
 
     resize() {
       const ratio = renderer.getPixelRatio();
       target.setSize(viewWidth() * ratio, innerHeight * ratio);
-      if (movedByUser) place(x, y);
-      else if (isNarrow()) place(viewWidth() * .56, innerHeight * .33);
-      else place(viewWidth() * .765, innerHeight * .42);
+      if (isOpen) place(x, y);
     },
 
     /** Call before the main render, which shows the result. Leaves the scene's objects as it found them. */
     render() {
-      const objects = [crow, stand, splats.mesh, porthole.mesh, ...hidden];
+      const radius = element.getBoundingClientRect().width / 2; // follows the animation in style.css
+      porthole.mesh.visible = radius > 2;
+      if (!porthole.mesh.visible) return;
+
+      const objects = [crow, stand, field.soil, splats.mesh, porthole.mesh, ...hidden];
       const visibility = objects.map(o => o.visible);
       crow.visible = mode !== 'splat';
       stand.visible = stand.visible && mode !== 'xray' && mode !== 'splat';
+      field.soil.visible = mode !== 'xray' && mode !== 'splat';
       for (const o of [porthole.mesh, ...hidden]) o.visible = false;
       splats.mesh.visible = mode === 'splat';
+      field.setView(mode);
       renderView();
+      field.setView(null);
       objects.forEach((o, i) => { o.visible = visibility[i]; });
 
       const ratio = renderer.getPixelRatio();
       porthole.center.value.set(x * ratio, y * ratio);
-      porthole.radius.value = ring.offsetWidth / 2 * ratio - 1;
+      porthole.radius.value = radius * ratio - 1;
     },
   };
 }

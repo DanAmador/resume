@@ -1,6 +1,7 @@
 import { type BufferGeometry, type Color, Group, Mesh, type MeshPhysicalNodeMaterial, type Vector3 } from 'three/webgpu';
 import { type Random, vec } from '../math';
-import { createMaterial, isSkin, type MaterialName, PAINTS } from './materials';
+import { PAINTS } from './ink';
+import { createMaterial, isSkin, type MaterialName } from './materials';
 
 export const NECK = vec(.95, 1.62);
 
@@ -13,7 +14,11 @@ export interface Bone {
   rest: Vector3;
 }
 
+/** A region of the anatomy, and a community in the graph. */
+export type Community = 'head' | 'body' | 'skeleton' | 'drive' | 'leftWing' | 'rightWing' | 'tail' | 'legs';
+
 export interface Part {
+  community: Community;
   mesh: Mesh<BufferGeometry, MeshPhysicalNodeMaterial>;
   isSkin: boolean;
   /** Can be raised by the cursor or a ripple. */
@@ -21,6 +26,8 @@ export interface Part {
   /** Is raised when the crow fluffs up. */
   fluffs: boolean;
   isJaw: boolean;
+  /** Moves with a bone, so it is never hidden inside the body. */
+  onBone: boolean;
   /** Resting position inside its parent (the crow or a bone). */
   home: Vector3;
   /** Resting position in crow space. */
@@ -78,11 +85,14 @@ export interface Assembly {
   add: AddPart;
   /** `rest` is in crow space, also when the bone hangs off another one. */
   addBone: (rest: Vector3, parent?: Bone) => Bone;
+  /** Parts added from here on belong to it. */
+  startCommunity: (community: Community) => void;
 }
 
 export function createAssembly(random: Random): Assembly {
   const group = new Group();
   const parts: Part[] = [];
+  let current: Community = 'body';
 
   const addBone = (rest: Vector3, parent?: Bone): Bone => {
     const bone = new Group();
@@ -96,6 +106,7 @@ export function createAssembly(random: Random): Assembly {
   const add: AddPart = (geometry, materialName, explode, { bone, fixed = false, isJaw = false, delay = 0 } = {}) => {
     geometry.computeBoundingBox();
     const center = geometry.boundingBox!.getCenter(vec(0, 0));
+    geometry.setAttribute('rest', geometry.attributes.position.clone()); // where paint sticks
     geometry.translate(-center.x, -center.y, -center.z);
 
     const material = createMaterial(materialName);
@@ -110,11 +121,13 @@ export function createAssembly(random: Random): Assembly {
     (bone?.group ?? group).add(mesh);
 
     parts.push({
+      community: current,
       mesh,
       isSkin: skin,
       lifts: skin && !fixed,
       fluffs: skin && !fixed && materialName !== 'beak',
       isJaw,
+      onBone: !!bone,
       home,
       center,
       explode,
@@ -130,5 +143,5 @@ export function createAssembly(random: Random): Assembly {
     });
   };
 
-  return { group, parts, add, addBone };
+  return { group, parts, add, addBone, startCommunity: community => { current = community; } };
 }

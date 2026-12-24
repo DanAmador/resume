@@ -2,12 +2,11 @@ import {
   DataTexture, DynamicDrawUsage, Float32BufferAttribute, FloatType, InstancedBufferAttribute,
   InstancedBufferGeometry, Mesh, type PerspectiveCamera, RGBAFormat,
 } from 'three/webgpu';
-import type { Crow, Part } from '../crow/assembly';
 import type { Random } from '../math';
 import type { Splat } from './cloud';
 import { createLandscape } from './landscape';
 import { createSplatMaterial, splatUniforms } from './material';
-import { sampleCrow } from './sampleCrow';
+import { sampleCrow, type SplatSource } from './sampleCrow';
 
 const DATA_WIDTH = 1024;
 const FLOATS_PER_SPLAT = 16;
@@ -36,7 +35,7 @@ function packSplats(splats: Splat[]): DataTexture {
 }
 
 /** Orders splats back to front with a counting sort on view depth. */
-function createDepthSorter(splats: Splat[], parts: Part[], order: Float32Array) {
+function createDepthSorter(splats: Splat[], parts: SplatSource[], order: Float32Array) {
   // flat arrays, because this runs over every splat on every frame
   const px = Float32Array.from(splats, s => s.position.x);
   const py = Float32Array.from(splats, s => s.position.y);
@@ -80,11 +79,22 @@ function createDepthSorter(splats: Splat[], parts: Part[], order: Float32Array) 
 
 export type Splats = ReturnType<typeof createSplats>;
 
-/** A small Gaussian splat renderer, and the crow and landscape clouds it draws. */
-export function createSplats(crow: Crow, random: Random, budget: { crow: number; landscape: number }) {
-  const { parts } = crow;
-  const crowSplats = sampleCrow(parts, budget.crow, random);
-  const splats = [...crowSplats, ...createLandscape(budget.landscape, random)];
+/** A small Gaussian splat renderer, and the clouds it draws. `extras` are what the crow turns into. */
+export function createSplats(
+  crow: SplatSource[], extras: { sources: SplatSource[]; count: number }[], random: Random,
+  budget: { crow: number; landscape: number },
+) {
+  const parts = [...crow];
+  const crowSplats = sampleCrow(crow, budget.crow, random);
+  const landscape = createLandscape(budget.landscape, random);
+  for (const { sources, count } of extras) {
+    for (const splat of sampleCrow(sources, count, random)) {
+      splat.part += parts.length;
+      crowSplats.push(splat);
+    }
+    parts.push(...sources);
+  }
+  const splats = [...crowSplats, ...landscape];
 
   const partData = new Float32Array(parts.length * FLOATS_PER_PART);
   const partTexture = floatTexture(partData, FLOATS_PER_PART / 4, parts.length);

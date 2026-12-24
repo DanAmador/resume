@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <title>Dan Amador</title>
-  <meta name="description" content="Dan Amador builds 3D tools and games: Semantra, Mis-Wired and Camino.">
+  <meta name="description" content="Dan Amador builds 3D tools and games: Semantra, Mis-Wired, Camino and I Want to Believe.">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#cbccc7">
   <link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
-  <canvas id="gl" aria-label="A black mechanical crow that watches the cursor. It comes apart and changes form as the page scrolls."></canvas>
+  <canvas id="gl" tabindex="0" role="button" aria-label="A black mechanical crow that watches the cursor. It comes apart and changes form as the page scrolls. Hold Enter to look inside it."></canvas>
   <p id="fail" role="status">Loading the crow…</p>
 
   <header>
@@ -19,6 +19,7 @@
       <a href="#semantra">Semantra</a>
       <a href="#miswired">Mis-Wired</a>
       <a href="#camino">Camino</a>
+      <a href="#believe">Believe</a>
       <a href="#contact">Contact</a>
     </nav>
   </header>
@@ -64,6 +65,15 @@
       </div>
     </section>
 
+    <section id="believe">
+      <div>
+        <h2>I Want to Believe</h2>
+        <p>Crop circles, pressed into a field of 3D vegetation.</p>
+        <a href="https://alien.drevolan.com">Open I Want to Believe</a>
+        <!-- TODO: link the source here once the repo is uploaded. -->
+      </div>
+    </section>
+
     <section id="contact">
       <div>
         <h2>Questions?</h2>
@@ -73,28 +83,11 @@
     </section>
   </main>
 
-  <!-- The buttons sit on the lens rim, in this order from the top. -->
-  <div id="lens">
-    <button class="ring" aria-label="Inspection lens. Drag it, or move it with the arrow keys."></button>
-    <div role="group" aria-label="What the lens shows">
-      <button data-mode="xray" aria-pressed="true">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M4 6q6-3 12 0M4 10q6-3 12 0M5.5 14q4.5-2 9 0"/></svg>
-        <span>X-ray</span>
-      </button>
-      <button data-mode="wire" aria-pressed="false">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l7 4v7l-7 4-7-4V7zM3 7l7 4 7-4M10 11v7"/></svg>
-        <span>Wireframe</span>
-      </button>
-      <button data-mode="normal" aria-pressed="false">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16q7-6 14 0M10 13V3M7 6l3-3 3 3"/></svg>
-        <span>Normals</span>
-      </button>
-      <button data-mode="splat" aria-pressed="false">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><g class="filled"><ellipse cx="7" cy="7" rx="4" ry="2.5" transform="rotate(-30 7 7)"/><ellipse cx="14" cy="10" rx="3" ry="2" transform="rotate(40 14 10)"/><ellipse cx="8" cy="14.5" rx="3.5" ry="2" transform="rotate(10 8 14.5)"/></g></svg>
-        <span>Splats</span>
-      </button>
-    </div>
-  </div>
+  <!-- Names of the graph's communities. src/scene/graph.ts fills and moves them. -->
+  <div id="communities" aria-hidden="true"></div>
+
+  <!-- Shown while the crow is held. The label names the view. -->
+  <div id="lens" aria-live="polite"><span></span></div>
 
   <!-- Inline and first, so it also catches a main module that fails to start. -->
   <script>

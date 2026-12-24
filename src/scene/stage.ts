@@ -67,14 +67,14 @@ export function createScene(renderer: WebGPURenderer): Scene {
 export const createCamera = () => new PerspectiveCamera(28, 1, .1, 80);
 
 /** Backs off as the crow opens, and keeps it clear of the text. */
-export function poseCamera(camera: PerspectiveCamera, { open, splat }: Pose) {
+export function poseCamera(camera: PerspectiveCamera, { open, splat, alien, gloom }: Pose) {
   const width = viewWidth();
   const narrow = isNarrow();
   const near = narrow ? 19 * Math.max(1, .5 / camera.aspect) : 12.2 * Math.max(1, 1.35 / camera.aspect);
   const far = narrow ? 27 : 17;
-  const distance = mix(near, far, Math.max(open, splat * (narrow ? .7 : .9)));
-  camera.position.set(0, 1 + open * .6 + splat * 2.6, distance);
-  camera.lookAt(0, .42 - splat * .95, 0);
+  const distance = mix(near, far, Math.max(open, splat * (narrow ? .7 : .9), alien * (narrow ? 1.2 : 1.05)));
+  camera.position.set(0, 1 + open * .6 + splat * 2.6 + alien * 8, distance * (1 + alien * .03 + gloom * .13));
+  camera.lookAt(0, .42 - splat * .95 - alien * .85 + gloom * .2, 0);
   const offsetX = narrow ? 0 : -width * .2;
   const offsetY = narrow ? innerHeight * .17 : 0;
   camera.setViewOffset(width, innerHeight, offsetX, offsetY, width, innerHeight);
