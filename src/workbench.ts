@@ -6,6 +6,7 @@ import {
   Color, CylinderGeometry, Group, Mesh, MeshBasicNodeMaterial, type Object3D, Raycaster, SphereGeometry, Vector2, Vector3,
 } from 'three/webgpu';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { countPage } from './count';
 import { createCrow } from './crow';
 import { INSIDES_LAYER, type Part } from './crow/assembly';
 import { crowMaterial, setOtherworld, sweep } from './crow/materials';
@@ -24,6 +25,8 @@ import { toSRGB } from './screenOutput';
 import { createSplats } from './splats';
 
 /* ---------- build everything once ---------- */
+
+countPage();
 
 const canvas = byId<HTMLCanvasElement>('gl');
 const renderer = await createRenderer(canvas, new URLSearchParams(location.search).has('webgl'));

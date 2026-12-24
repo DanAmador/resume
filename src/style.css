@@ -139,6 +139,11 @@ section:first-child > div {
 
 section:last-child { min-height: 100vh; }
 
+section .small {
+  font-size: 15px;
+  font-weight: 400;
+}
+
 /* ---------- lens: src/scene/lens.ts moves it, and draws the picture inside at the same size ---------- */
 
 #lens {

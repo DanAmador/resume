@@ -36,7 +36,7 @@ The custom domain is set in the repo under Settings, Pages. Workflow deployments
 | A | `@` | `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153` |
 | CNAME | `www` | `danamador.github.io` |
 
-`camino.drevolan.com` needs its own repo and `CNAME` record, because a Pages site serves one custom domain. `believe.drevolan.com` is a Squarespace forward to the IWanTToBelieve repo's Pages site, and works over http only until it has a certificate.
+`camino.drevolan.com` needs its own repo and `CNAME` record, because a Pages site serves one custom domain. `believe.drevolan.com` is a Squarespace forward to the IWanTToBelieve repo's Pages site.
 
 ## Where things are
 
@@ -44,6 +44,7 @@ The custom domain is set in the repo under Settings, Pages. Workflow deployments
 | --- | --- |
 | `index.html` | All text, one `<section>` per chapter |
 | `crow.html`, `src/workbench.ts` | The hidden page: the crow on its own, with sliders |
+| `privacy.html`, `src/count.ts` | Visitor counting with GoatCounter, and the page that explains it |
 | `src/main.ts` | Wires everything together; the frame loop |
 | `src/chapters.ts` | What the crow does in each chapter |
 | `src/crow/` | Generates the 274 parts, and the ink and alien looks |

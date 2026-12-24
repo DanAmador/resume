@@ -38,17 +38,18 @@ Landing page for Dan Amador (use that name, not a longer one) under the Drevolan
 - `src/scene/stowaway.ts` is the easter egg: one mouse, in a different hiding place in each platform. Its meshes are on `STOWAWAY_LAYER`, which only the lens draws.
 - One seeded random generator is shared by the crow and then the splats, so the order of `random()` calls decides how both look.
 - `?still` stops the loop and exposes `window.still(lens, x, y, now)` for screenshots. Compare its output before and after a refactor.
+- `src/count.ts` counts visits with GoatCounter, only on drevolan.com; `npm run dev` logs the names to the console. No cookies and no script of theirs. If what it sends changes, change `privacy.html` too.
+- `public/share.jpg` (link previews) and `public/icon.png` are made from the poster, so take them again when the crow changes much.
 
 ## Next
 
 1. Camino: replace the invented landscape with a real capture. Either write a loader that returns the same `Splat[]` as `createLandscape()`, or use Spark (`@sparkjsdev/spark`) for full `.ply`/`.spz` files. Check its current docs and Three.js version first. Crop and compress captures; aim for a few MB on the landing page and keep the full scenes on camino.drevolan.com.
 2. Mis-Wired chapter: real physics with grab and throw for the crow is still to do.
 3. A CV page and PDF link. An Impressum and privacy page is drafted on the local branch `impressum`; it needs a name and address.
-4. I Want to Believe: TODO link the source in `index.html` once its repo is uploaded.
-5. Test frame rate on a real phone, Safari above all. Splat and stalk counts are set where `createSplats` and `createField` are called.
+4. Test frame rate on a real phone, Safari above all. Splat and stalk counts are set where `createSplats` and `createField` are called.
 
 ## Rules
 
-- Fonts and libraries are self-hosted on purpose, so visitors' browsers contact no third party.
+- Fonts and libraries are self-hosted on purpose, so visitors' browsers contact no third party. The one exception is the visit count sent to GoatCounter.
 - Keep the text real HTML, `prefers-reduced-motion` working and no sideways scroll at 360px.
 - Do not use Assemblio's models, data or screenshots.

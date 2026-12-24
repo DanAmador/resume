@@ -1,5 +1,6 @@
 import { type Object3D, type Ray, Raycaster } from 'three/webgpu';
 import { type Pose, poseAt, scrollProgress } from './chapters';
+import { countChapters, countPage } from './count';
 import { createCrow } from './crow';
 import { INSIDES_LAYER } from './crow/assembly';
 import { createAlien } from './crow/alien';
@@ -44,6 +45,9 @@ const SHADOW_EVERY = isSmallScreen ? 2 : 1;
 
 const MOUSE_SECONDS = .8;
 const SECRET_SECONDS = 12;
+
+countPage();
+countChapters();
 
 const canvas = byId<HTMLCanvasElement>('gl');
 const renderer = await createRenderer(canvas, query.has('webgl')); // ?webgl tests the fallback

@@ -25,6 +25,6 @@ export default defineConfig({
   // Three.js alone is about 850 kB before gzip.
   build: {
     chunkSizeWarningLimit: 1000,
-    rolldownOptions: { input: ['index.html', 'crow.html'] },
+    rolldownOptions: { input: ['index.html', 'crow.html', 'privacy.html'] },
   },
 });
