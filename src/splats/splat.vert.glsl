@@ -3,7 +3,7 @@ precision highp sampler2D;
 
 uniform sampler2D splatData; // four texels a splat
 uniform sampler2D partData;  // five texels a part: matrix columns, then colour and skin weight
-uniform float sweep, land, raw, time;
+uniform float sweep, land, landTurn, raw, time;
 
 attribute float splatIndex;
 
@@ -70,6 +70,13 @@ void main() {
       * smoothstep(-2.95, -2., p.y)
       * step(.001, abs(tangent.y))
       * step(1., abs(p.x) + abs(p.z) * .5);
+
+    // turn the whole scene about the waymarker, before lighting so the sun stays put
+    float c = cos(landTurn), s = sin(landTurn);
+    mat3 turn = mat3(c, 0., -s, 0., 1., 0., s, 0., c);
+    p = turn * p;
+    tangent = turn * tangent;
+    normal_ = turn * normal_;
     color *= .72 + .62 * max(dot(normalize(normal_), normalize(vec3(.35, .8, .5))), 0.);
   }
 

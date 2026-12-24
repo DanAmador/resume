@@ -98,6 +98,7 @@ function frame(now: number, snap = false) {
 
   splats.uniforms.time.value = prefersReducedMotion ? 0 : time;
   splats.uniforms.land.value = pose.splat;
+  splats.uniforms.landTurn.value = pointer.yaw;
   if (showSplats || lens.needsSplats()) splats.update(camera, pose.paint, pose.splat > .02);
   crow.group.visible = wipe < .999;
   splats.mesh.visible = showSplats;

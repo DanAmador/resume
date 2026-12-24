@@ -47,22 +47,26 @@ function createDepthSorter(splats: Splat[], parts: Part[], order: Float32Array) 
   const depths = new Float32Array(splats.length);
   const bins = new Uint32Array(DEPTH_BINS + 1);
 
-  return (camera: PerspectiveCamera, count: number) => {
+  return (camera: PerspectiveCamera, count: number, landscapeTurn: number) => {
     const matrices = parts.map(p => p.mesh.matrixWorld.elements);
     const view = camera.matrixWorldInverse.elements;
     const a = view[2], b = view[6], c = view[10], d = view[14];
+    // the view direction as the turned landscape sees it, which saves turning every splat
+    const cos = Math.cos(landscapeTurn), sin = Math.sin(landscapeTurn);
+    const landA = a * cos - c * sin, landC = a * sin + c * cos;
     let nearest = -1e9, farthest = 1e9;
     for (let i = 0; i < count; i++) {
-      let x = px[i], y = py[i], z = pz[i];
+      const x = px[i], y = py[i], z = pz[i];
+      let depth: number; // negative in front of the camera
       if (partOf[i] >= 0) {
         const m = matrices[partOf[i]];
         const wx = m[0] * x + m[4] * y + m[8] * z + m[12];
         const wy = m[1] * x + m[5] * y + m[9] * z + m[13];
-        z = m[2] * x + m[6] * y + m[10] * z + m[14];
-        x = wx;
-        y = wy;
+        const wz = m[2] * x + m[6] * y + m[10] * z + m[14];
+        depth = a * wx + b * wy + c * wz + d;
+      } else {
+        depth = landA * x + b * y + landC * z + d;
       }
-      const depth = a * x + b * y + c * z + d; // negative in front of the camera
       depths[i] = depth;
       if (depth < farthest) farthest = depth;
       if (depth > nearest) nearest = depth;
@@ -100,6 +104,8 @@ export function createSplats(crow: Crow, random: Random, budget: { crow: number;
     sweep,
     /** 0 to 1: how much of the landscape has gathered. */
     land: { value: 0 },
+    /** The landscape's rotation about the waymarker, in radians. */
+    landTurn: { value: 0 },
     /** 1 draws solid discs instead of soft Gaussians. */
     raw: { value: 0 },
     time: { value: 0 },
@@ -127,7 +133,7 @@ export function createSplats(crow: Crow, random: Random, budget: { crow: number;
       partTexture.needsUpdate = true;
 
       const count = withLandscape ? splats.length : crowSplats.length;
-      sortByDepth(camera, count);
+      sortByDepth(camera, count, uniforms.landTurn.value);
       orderAttribute.needsUpdate = true;
       geometry.instanceCount = count;
     },
