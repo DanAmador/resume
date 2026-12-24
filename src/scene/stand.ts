@@ -119,6 +119,12 @@ export function createStand() {
 
   return {
     group,
+    /** Meshes nobody sees, to build the ink shaders with. */
+    inkProbes: () => meshes.map(({ mesh, plain }) => {
+      const probe = mesh.clone();
+      probe.material = inInk(plain);
+      return probe;
+    }),
     setInk(on: boolean) {
       if (on === isInked) return;
       isInked = on;

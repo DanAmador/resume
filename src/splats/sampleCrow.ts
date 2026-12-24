@@ -2,6 +2,7 @@ import type { Vector3 } from 'three/webgpu';
 import type { PlateInfo } from '../crow/geometry';
 import { type Piece, rowOf } from '../crow/partTable';
 import { mix, type Random, vec } from '../math';
+import { breathe } from '../slices';
 import { color, type Splat } from './cloud';
 
 interface Triangle {
@@ -24,10 +25,11 @@ function rimShade({ nu, nv }: PlateInfo, triangle: number): number {
   return j === 0 || j === nv - 1 || i >= nu - 1 ? .32 : 1.12;
 }
 
-function collectTriangles(parts: Piece[]): Triangle[] {
+async function collectTriangles(parts: Piece[]): Promise<Triangle[]> {
   const triangles: Triangle[] = [];
   let cumulative = 0;
-  parts.forEach(({ mesh, isSkin }, part) => {
+  for (const [part, { mesh, isSkin }] of parts.entries()) {
+    await breathe();
     const { attributes: { position }, index, userData } = mesh.geometry;
     const plate = userData.plate as PlateInfo | undefined;
     const vertex = (i: number) => vec(0, 0).fromBufferAttribute(position, index ? index.getX(i) : i);
@@ -44,18 +46,19 @@ function collectTriangles(parts: Piece[]): Triangle[] {
         isPlate: !!plate, shade: plate ? rimShade(plate, i) : 1,
       });
     }
-  });
+  }
   return triangles;
 }
 
 /** Spreads splats evenly over the crow's surface. Each belongs to a part and moves with it. */
-export function sampleCrow(parts: Piece[], count: number, random: Random): Splat[] {
-  const triangles = collectTriangles(parts);
+export async function sampleCrow(parts: Piece[], count: number, random: Random): Promise<Splat[]> {
+  const triangles = await collectTriangles(parts);
   const total = triangles[triangles.length - 1].cumulative;
   const baseSize = Math.sqrt(total / count) * .86;
   const splats: Splat[] = [];
   let k = 0;
   for (let i = 0; i < count; i++) {
+    if (i % 200 === 0) await breathe();
     const target = (i + random()) / count * total;
     while (k < triangles.length - 1 && triangles[k].cumulative < target) k++;
     const { part, a, b, c, normal, isPlate, shade } = triangles[k];

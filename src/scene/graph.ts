@@ -8,6 +8,7 @@ import type { Community, Crow } from '../crow/assembly';
 import { byId, prefersReducedMotion, viewHeight, viewWidth } from '../dom';
 import { clamp, createRandom, ease, mix, range, vec } from '../math';
 import { toSRGB } from '../screenOutput';
+import { breathe } from '../slices';
 import { share } from './pace';
 
 // The crow as Semantra would show it: parts are nodes, touching parts are links, and each part of its
@@ -45,7 +46,7 @@ interface Link {
 }
 
 /** Each part joins its two nearest in the same community, and the closest pairs join communities. */
-function createLinks({ parts }: Crow): Link[] {
+async function createLinks({ parts }: Crow): Promise<Link[]> {
   const links = new Map<string, Link>();
   const join = (i: number, j: number, bridges: boolean) => {
     const [a, b] = i < j ? [i, j] : [j, i];
@@ -55,6 +56,7 @@ function createLinks({ parts }: Crow): Link[] {
   const between = (i: number, j: number) => parts[i].center.distanceToSquared(parts[j].center);
 
   for (const community of COMMUNITIES) {
+    await breathe();
     const all = members(community);
     const middle = all.reduce((sum, i) => sum.add(parts[i].center), vec(0, 0)).divideScalar(all.length);
     const hubs = [...all]
@@ -67,6 +69,7 @@ function createLinks({ parts }: Crow): Link[] {
     hubs.forEach((hub, k) => join(hub, hubs[(k + 1) % hubs.length], false));
   }
   for (const [from, to, count] of BRIDGES) {
+    await breathe();
     const pairs = members(from).flatMap(i => members(to).map(j => [i, j, between(i, j)]));
     const used = new Set<number>();
     for (const [i, j] of pairs.sort((p, q) => p[2] - q[2])) {
@@ -80,13 +83,14 @@ function createLinks({ parts }: Crow): Link[] {
 }
 
 /** A small force-directed layout: nodes push apart, links pull, and communities hold together. */
-function layOut({ parts }: Crow, links: Link[]): Vector3[] {
+async function layOut({ parts }: Crow, links: Link[]): Promise<Vector3[]> {
   const random = createRandom(5);
   const at = parts.map(({ community }) =>
     PLACES[community].at.clone().add(vec(random() - .5, random() - .5, random() - .5)));
   const push = parts.map(() => vec(0, 0));
   const d = vec(0, 0);
   for (const step of range(140)) {
+    await breathe();
     const heat = 1 - step / 140;
     for (const p of push) p.set(0, 0, 0);
     for (let i = 0; i < at.length; i++) for (let j = 0; j < i; j++) {
@@ -124,11 +128,19 @@ function createTerritory(points: Vector3[], color: string) {
   return { mesh, opacity };
 }
 
+interface CommunityView {
+  community: Community;
+  territory: ReturnType<typeof createTerritory>;
+  element: HTMLElement;
+  anchor: Vector3;
+  focus: number;
+}
+
 /** Shows the crow as a graph with communities, over the parts as they shrink into nodes. */
-export function createGraph(crow: Crow) {
+export async function createGraph(crow: Crow) {
   const { group: body, parts } = crow;
-  const links = createLinks(crow);
-  const layout = layOut(crow, links);
+  const links = await createLinks(crow);
+  const layout = await layOut(crow, links);
   const neighbours = parts.map((): number[] => []);
   for (const { a, b } of links) {
     neighbours[a].push(b);
@@ -158,7 +170,9 @@ export function createGraph(crow: Crow) {
   group.add(lines);
 
   const labels = byId('communities');
-  const communities = COMMUNITIES.map(community => {
+  const communities: CommunityView[] = [];
+  for (const community of COMMUNITIES) {
+    await breathe();
     const members = range(parts.length).filter(i => parts[i].community === community);
     const { color, label } = PLACES[community];
     const territory = createTerritory(members.map(i => layout[i]), color);
@@ -168,8 +182,8 @@ export function createGraph(crow: Crow) {
     const element = document.createElement('span');
     element.textContent = label;
     labels.append(element);
-    return { community, territory, element, anchor: middle.setY(top), focus: 1 };
-  });
+    communities.push({ community, territory, element, anchor: middle.setY(top), focus: 1 });
+  }
   const communityOf = parts.map(part => COMMUNITIES.indexOf(part.community));
   const hues = COMMUNITIES.map(community => new Color(PLACES[community].color));
 

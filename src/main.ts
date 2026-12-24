@@ -23,7 +23,8 @@ import { createQuality } from './scene/quality';
 import { BACKGROUND, createCamera, createRenderer, createScene, poseCamera } from './scene/stage';
 import { createStance, type Ground } from './scene/stance';
 import { createStand, STAND_TOP } from './scene/stand';
-import { warmUp } from './scene/warmUp';
+import { runInOneGo } from './slices';
+import { rehearse, warmUp } from './scene/warmUp';
 import { createSplats } from './splats';
 import { waymarkerTop } from './splats/landscape';
 
@@ -36,9 +37,8 @@ declare global {
 
 const query = new URLSearchParams(location.search);
 const isStill = query.has('still');
-/** Frames between two shadow renders, and between two sorts of the splats. */
+/** Frames between two shadow renders. */
 const SHADOW_EVERY = isSmallScreen ? 2 : 1;
-const SORT_EVERY = isSmallScreen ? 3 : 2;
 
 const canvas = byId<HTMLCanvasElement>('gl');
 const renderer = await createRenderer(canvas, query.has('webgl')); // ?webgl tests the fallback
@@ -58,11 +58,11 @@ const plumage = createPlumage(crow);
 
 // What later chapters need. Built in the background once the crow is on screen, so it doesn't wait for them.
 let gloom: ReturnType<typeof createGloom> | undefined;
-let graph: ReturnType<typeof createGraph> | undefined;
-let paint: ReturnType<typeof createPaint> | undefined;
+let graph: Awaited<ReturnType<typeof createGraph>> | undefined;
+let paint: Awaited<ReturnType<typeof createPaint>> | undefined;
 let alien: ReturnType<typeof createAlien> | undefined;
-let field: ReturnType<typeof createField> | undefined;
-let splats: ReturnType<typeof createSplats> | undefined;
+let field: Awaited<ReturnType<typeof createField>> | undefined;
+let splats: Awaited<ReturnType<typeof createSplats>> | undefined;
 let lens: ReturnType<typeof createLens> | undefined;
 
 /** Close enough to a part to mean the crow, also when it is in pieces. */
@@ -234,7 +234,7 @@ function frame(now: number, snap = false, draws = true) {
     splats.uniforms.time.value = prefersReducedMotion ? 0 : time;
     splats.uniforms.land.value = pose.splat;
     splats.uniforms.landTurn.value = pointer.yaw;
-    if (showSplats || lens?.needsSplats()) splats.update(camera, pose.splat > .02, snap ? 1 : SORT_EVERY);
+    if (showSplats || lens?.needsSplats()) splats.update(camera, pose.splat > .02, snap);
     splats.mesh.visible = showSplats;
   }
   crow.group.visible = wipe < .999;
@@ -252,6 +252,7 @@ function frame(now: number, snap = false, draws = true) {
   frames++;
   shadow.needsUpdate = snap || (crow.group.visible && frames % SHADOW_EVERY === 0) || frames < 3;
   scene.background = BACKGROUND;
+  rehearse(renderer, scene, camera);
   renderer.render(scene, camera);
 }
 
@@ -272,21 +273,21 @@ async function buildChapters(pause: () => Promise<unknown>) {
   gloom = newGloom;
 
   await pause();
-  const newGraph = createGraph(crow);
+  const newGraph = await createGraph(crow);
   newGraph.group.visible = false;
   await ready(newGraph.group);
   graph = newGraph;
 
   await pause();
-  const newPaint = createPaint(crow, stand.group);
-  await ready(probe('ink'), ...newPaint.outlines);
+  const newPaint = await createPaint(crow, stand.group);
+  await ready(probe('ink'), ...newPaint.outlines, ...stand.inkProbes());
   paint = newPaint;
 
   await pause();
   const newAlien = createAlien(crow);
   newAlien.update(0, 0, { eyesClosed: 0, excited: 0 });
   await pause();
-  const newSplats = createSplats(crow.parts, [
+  const newSplats = await createSplats(crow.parts, [
     { sources: newAlien.solids, count: isSmallScreen ? 2500 : 5000 },
   ], random, isSmallScreen ? { crow: 20000, landscape: 18000 } : { crow: 52000, landscape: 45000 });
   scene.add(newSplats.mesh);
@@ -294,7 +295,7 @@ async function buildChapters(pause: () => Promise<unknown>) {
   splats = newSplats;
 
   await pause();
-  const newField = createField(isSmallScreen ? 24000 : 80000);
+  const newField = await createField(isSmallScreen ? 24000 : 80000);
   newField.group.visible = false;
   scene.add(newField.group);
   await ready(...newAlien.meshes, newField.soil, newField.wheat);
@@ -311,6 +312,7 @@ async function buildChapters(pause: () => Promise<unknown>) {
 const poster = byId('poster');
 
 if (isStill) {
+  runInOneGo();
   await buildChapters(async () => {});
   poster.hidden = true;
   window.still = (mode, x, y, now = 0) => {

@@ -1,5 +1,5 @@
 import type { Random } from '../math';
-import { createAssembly, type Crow, INSIDES_LAYER } from './assembly';
+import { createAssembly, type Crow, INSIDES_LAYER, type Part, SHADOW_LAYER } from './assembly';
 import { createBatch } from './batch';
 import { addBody } from './body';
 import { addHead } from './head';
@@ -25,7 +25,12 @@ export function createCrow(random: Random): Crow {
   const insides = batch.draw(crowMaterial('plain'), part => !part.isSkin);
   insides.layers.set(INSIDES_LAYER);
   const solids = [skin, insides];
-  for (const mesh of solids) mesh.castShadow = mesh.receiveShadow = true;
-  const addOutline = () => batch.draw(outlineMaterial(), part => part.isSkin || part.onBone, true);
+  for (const mesh of solids) mesh.receiveShadow = true;
+  // only the sun sees this one, so changing the crow's look needs no new shadow shader
+  const outside = (part: Part) => part.isSkin || part.onBone;
+  const caster = batch.draw(crowMaterial('plain'), outside);
+  caster.castShadow = true;
+  caster.layers.set(SHADOW_LAYER);
+  const addOutline = async () => batch.draw(outlineMaterial(), outside, await batch.addSwell(outside));
   return { group, head: head.group, eyelids: eyelids.map(lid => lid.group), legs, parts, solids, addOutline };
 }

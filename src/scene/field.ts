@@ -10,6 +10,7 @@ import { isSmallScreen, prefersReducedMotion } from '../dom';
 import { clamp, createRandom, ease, mix as mixNumber, range, vec } from '../math';
 import { standard, toSRGB } from '../screenOutput';
 import { FORMATIONS } from './cropCircles';
+import { breathe } from '../slices';
 import type { LensMode } from './lens';
 import { share } from './pace';
 
@@ -47,12 +48,13 @@ const uniforms = {
 };
 
 /** One stalk: a strip with a narrow stem and a wide ear. x is -1 to 1, y is 0 at the root and 1 at the tip. */
-function createStalks(count: number) {
+async function createStalks(count: number) {
   const random = createRandom(11);
   const stalks = new Float32Array(count * 4);
   const down = new Float32Array(count * 4);
   const angles = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
+    if (i % 200 === 0) await breathe();
     // a sunflower spiral is even at any count; the jitter hides it
     const r = Math.sqrt((i + .5) / count);
     const a = i * 2.39996323 + (random() - .5) * .02;
@@ -179,10 +181,10 @@ function createSoil() {
 }
 
 /** A disc of wheat that crop circles press themselves into. */
-export function createField(count: number) {
+export async function createField(count: number) {
   const group = new Group();
   const soil = createSoil();
-  const wheat = new Mesh(createStalks(count), createWheatMaterial());
+  const wheat = new Mesh(await createStalks(count), createWheatMaterial());
   wheat.frustumCulled = false;
   group.add(soil, wheat);
 
@@ -246,4 +248,4 @@ export function createField(count: number) {
   };
 }
 
-export type Field = ReturnType<typeof createField>;
+export type Field = Awaited<ReturnType<typeof createField>>;

@@ -1,5 +1,5 @@
 import {
-  bool, floor, Fn, If, fract, hash, mix, mx_fractal_noise_float, mx_noise_float, normalView, positionView,
+  bool, floor, Fn, If, fract, hash, mix, mx_fractal_noise_float, mx_noise_float, normalView, normalWorld, positionView,
   positionViewDirection, positionWorld, sin, smoothstep, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import {
@@ -84,6 +84,14 @@ const film = (() => {
   return mix(vec3(.012, .1, .125), vec3(.13, .045, .24), smoothstep(.1, .75, fresnel)).mul(shine.w).mul(inked.oneMinus());
 })();
 
+/** The crow without real lighting, for the moments between ink and splats or graph. Matches the splats' shading. */
+const sketch = (() => {
+  const diffuse = normalWorld.dot(vec3(.39, .78, .49)).max(0);
+  const fresnel = normalView.dot(positionViewDirection).abs().oneMinus();
+  const sheen = mix(vec3(.004, .045, .075), vec3(.06, .018, .12), smoothstep(.15, .8, fresnel)).mul(shine.w);
+  return color.mul(diffuse.mul(1.1).add(.35)).add(sheen.mul(diffuse.add(.35)));
+})();
+
 /** Only 'plain' is needed at first. The others cost more, and can also be cut away by the sweep. */
 export type Look = 'plain' | 'ink' | 'alien';
 const looks = new Map<Look, NodeMaterial>();
@@ -92,6 +100,13 @@ const looks = new Map<Look, NodeMaterial>();
 export function crowMaterial(look: Look): NodeMaterial {
   const known = looks.get(look);
   if (known) return known;
+  if (look === 'ink') {
+    const flat = new MeshBasicNodeMaterial({ side: DoubleSide });
+    flat.outputNode = inkOutput(vec4(toSRGB(sketch.add(sweepGlow)), 1), ink);
+    flat.maskNode = cutAway;
+    looks.set(look, forPieces(flat));
+    return flat;
+  }
   let material: MeshStandardNodeMaterial;
   if (isSmallScreen) {
     material = new MeshStandardNodeMaterial();
@@ -107,7 +122,7 @@ export function crowMaterial(look: Look): NodeMaterial {
   material.roughnessNode = isSmallScreen ? shine.y.sub(shine.z.mul(.08)) : shine.y;
   if (look === 'plain') material.outputNode = screenOutput;
   else {
-    material.outputNode = look === 'ink' ? inkOutput(screenOutput, ink) : alienOutput;
+    material.outputNode = alienOutput;
     material.maskNode = cutAway;
     material.maskShadowNode = bool(true); // the splats cast no shadow, so the cut-away mesh still does
     material.emissiveNode = sweepGlow;

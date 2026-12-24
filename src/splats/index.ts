@@ -4,14 +4,15 @@ import {
 } from 'three/webgpu';
 import { allPieces, type Piece } from '../crow/partTable';
 import type { Random } from '../math';
+import { breathe } from '../slices';
 import type { Splat } from './cloud';
+import { createDepthSorter, type SortData, type SortJob } from './depthSort';
 import { createLandscape } from './landscape';
 import { createSplatMaterial, splatUniforms } from './material';
 import { sampleCrow } from './sampleCrow';
 
 const DATA_WIDTH = 1024;
 const FLOATS_PER_SPLAT = 16;
-const DEPTH_BINS = 8192;
 
 function floatTexture(data: Float32Array<ArrayBuffer>, width: number, height: number): DataTexture {
   const texture = new DataTexture(data, width, height, RGBAFormat, FloatType);
@@ -20,74 +21,35 @@ function floatTexture(data: Float32Array<ArrayBuffer>, width: number, height: nu
 }
 
 /** The part of each splat that never changes. material.ts reads this layout. */
-function packSplats(splats: Splat[]): DataTexture {
+async function packSplats(splats: Splat[]): Promise<DataTexture> {
   const height = Math.ceil(splats.length * 4 / DATA_WIDTH);
   const data = new Float32Array(DATA_WIDTH * height * 4);
-  splats.forEach(({ position: p, tangent: t, normal: n, color: c, ...s }, i) => {
+  for (let i = 0; i < splats.length; i++) {
+    if (i % 500 === 0) await breathe();
+    const s = splats[i];
+    const { position: p, tangent: t, normal: n, color: c } = s;
     data.set([
       p.x, p.y, p.z, s.part,
       t.x, t.y, t.z, s.sizeU,
       n.x, n.y, n.z, s.sizeV,
       c.r, c.g, c.b, s.random,
     ], i * FLOATS_PER_SPLAT);
-  });
+  }
   return floatTexture(data, DATA_WIDTH, height);
 }
 
-/** Orders splats back to front with a counting sort on view depth. */
-function createDepthSorter(splats: Splat[], order: Float32Array) {
-  // flat arrays, because this runs over every splat on every frame
-  const px = Float32Array.from(splats, s => s.position.x);
-  const py = Float32Array.from(splats, s => s.position.y);
-  const pz = Float32Array.from(splats, s => s.position.z);
-  const partOf = Int16Array.from(splats, s => s.part);
-  const depths = new Float32Array(splats.length);
-  const bins = new Uint32Array(DEPTH_BINS + 1);
-
-  return (camera: PerspectiveCamera, count: number, landscapeTurn: number) => {
-    const matrices = allPieces.map(p => p.mesh.matrixWorld.elements);
-    const view = camera.matrixWorldInverse.elements;
-    const a = view[2], b = view[6], c = view[10], d = view[14];
-    // the view direction as the turned landscape sees it, which saves turning every splat
-    const cos = Math.cos(landscapeTurn), sin = Math.sin(landscapeTurn);
-    const landA = a * cos - c * sin, landC = a * sin + c * cos;
-    let nearest = -1e9, farthest = 1e9;
-    for (let i = 0; i < count; i++) {
-      const x = px[i], y = py[i], z = pz[i];
-      let depth: number; // negative in front of the camera
-      if (partOf[i] >= 0) {
-        const m = matrices[partOf[i]];
-        const wx = m[0] * x + m[4] * y + m[8] * z + m[12];
-        const wy = m[1] * x + m[5] * y + m[9] * z + m[13];
-        const wz = m[2] * x + m[6] * y + m[10] * z + m[14];
-        depth = a * wx + b * wy + c * wz + d;
-      } else {
-        depth = landA * x + b * y + landC * z + d;
-      }
-      depths[i] = depth;
-      if (depth < farthest) farthest = depth;
-      if (depth > nearest) nearest = depth;
-    }
-
-    const toBin = (DEPTH_BINS - 1) / (nearest - farthest || 1);
-    bins.fill(0);
-    for (let i = 0; i < count; i++) bins[((depths[i] - farthest) * toBin | 0) + 1]++;
-    for (let i = 1; i <= DEPTH_BINS; i++) bins[i] += bins[i - 1];
-    for (let i = 0; i < count; i++) order[bins[(depths[i] - farthest) * toBin | 0]++] = i;
-  };
-}
-
-export type Splats = ReturnType<typeof createSplats>;
+export type Splats = Awaited<ReturnType<typeof createSplats>>;
 
 /** A small Gaussian splat renderer, and the clouds it draws. `extras` are what the crow turns into. */
-export function createSplats(
+export async function createSplats(
   crow: Piece[], extras: { sources: Piece[]; count: number }[], random: Random,
   budget: { crow: number; landscape: number },
 ) {
-  const crowSplats = sampleCrow(crow, budget.crow, random);
+  const crowSplats = await sampleCrow(crow, budget.crow, random);
+  await breathe();
   const landscape = createLandscape(budget.landscape, random);
   for (const { sources, count } of extras) {
-    crowSplats.push(...sampleCrow(sources, count, random));
+    crowSplats.push(...await sampleCrow(sources, count, random));
   }
   const splats = [...crowSplats, ...landscape];
 
@@ -98,27 +60,54 @@ export function createSplats(
   const orderAttribute = new InstancedBufferAttribute(order, 1).setUsage(DynamicDrawUsage);
   geometry.setAttribute('splatIndex', orderAttribute);
 
-  const mesh = new Mesh(geometry, createSplatMaterial(packSplats(splats)));
+  const mesh = new Mesh(geometry, createSplatMaterial(await packSplats(splats)));
   mesh.frustumCulled = false;
   mesh.renderOrder = 5;
   mesh.visible = false;
 
-  const sortByDepth = createDepthSorter(splats, order);
-  let sortedCount = 0;
-  let age = 0;
+  const data: SortData = {
+    x: Float32Array.from(splats, s => s.position.x),
+    y: Float32Array.from(splats, s => s.position.y),
+    z: Float32Array.from(splats, s => s.position.z),
+    parts: Int16Array.from(splats, s => s.part),
+  };
+  const sortNow = createDepthSorter(data);
+  const worker = new Worker(new URL('./depthSort.worker.ts', import.meta.url), { type: 'module' });
+  worker.postMessage(data);
+  let spare: SortJob | null = {
+    matrices: new Float32Array(allPieces.length * 16), view: new Float32Array(16), count: 0, landscapeTurn: 0,
+    order: new Float32Array(splats.length),
+  };
+  geometry.instanceCount = 0;
+
+  function show({ order: sorted, count }: SortJob) {
+    order.set(sorted);
+    orderAttribute.needsUpdate = true;
+    geometry.instanceCount = count;
+  }
+  worker.onmessage = ({ data: job }: MessageEvent<SortJob>) => {
+    spare = job;
+    show(job);
+  };
 
   return {
     mesh,
     uniforms: splatUniforms,
-    /** Call after the crow and camera have moved. Sorts only every `every` frames, because the order hardly changes. */
-    update(camera: PerspectiveCamera, withLandscape: boolean, every: number) {
-      const count = withLandscape ? splats.length : crowSplats.length;
-      if (count === sortedCount && ++age < every) return;
-      age = 0;
-      sortedCount = count;
-      sortByDepth(camera, count, splatUniforms.landTurn.value);
-      orderAttribute.needsUpdate = true;
-      geometry.instanceCount = count;
+    /** Call after the crow and camera have moved. The new order arrives a frame or so later, unless it is needed `now`. */
+    update(camera: PerspectiveCamera, withLandscape: boolean, now: boolean) {
+      if (!spare) return; // still sorting
+      const job = spare;
+      allPieces.forEach(({ mesh: { matrixWorld } }, i) => job.matrices.set(matrixWorld.elements, i * 16));
+      job.view.set(camera.matrixWorldInverse.elements);
+      job.count = withLandscape ? splats.length : crowSplats.length;
+      job.landscapeTurn = splatUniforms.landTurn.value;
+      if (now) {
+        sortNow(job);
+        show(job);
+        return;
+      }
+      spare = null;
+      worker.postMessage(job, [job.order.buffer, job.matrices.buffer, job.view.buffer]);
     },
   };
 }

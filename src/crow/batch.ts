@@ -3,6 +3,7 @@ import {
   BufferGeometry, DoubleSide, Float32BufferAttribute, type Group, type Material, Mesh, MeshBasicMaterial, type NodeMaterial,
 } from 'three/webgpu';
 import { range } from '../math';
+import { breathe } from '../slices';
 import { getSwell, swollen } from './ink';
 import { type Piece, pieceRow, pieceTexel, rowOf } from './partTable';
 
@@ -54,16 +55,21 @@ export function createBatch<T extends Piece>(pieces: T[], parent: Group) {
   const rowAttribute = new Float32BufferAttribute(rows, 1);
 
   return {
-    /** `swells` adds what the ink outline needs, which takes a while to work out. */
-    draw(material: Material, includes: (piece: T) => boolean = () => true, swells = false) {
+    /** What the ink outline needs, which takes a while to work out. */
+    async addSwell(includes: (piece: T) => boolean) {
+      const swell = new Float32Array(total * 3);
+      for (const [i, piece] of pieces.entries()) {
+        await breathe();
+        if (includes(piece)) swell.set(getSwell(piece.mesh.geometry), starts[i] * 3);
+      }
+      return new Float32BufferAttribute(swell, 3);
+    },
+
+    draw(material: Material, includes: (piece: T) => boolean = () => true, swell?: Float32BufferAttribute) {
       const geometry = new BufferGeometry();
       names.forEach((name, k) => geometry.setAttribute(name, shared[k]));
       geometry.setAttribute('piece', rowAttribute);
-      if (swells) {
-        const swell = new Float32Array(total * 3);
-        pieces.forEach((piece, i) => { if (includes(piece)) swell.set(getSwell(piece.mesh.geometry), starts[i] * 3); });
-        geometry.setAttribute('swell', new Float32BufferAttribute(swell, 3));
-      }
+      if (swell) geometry.setAttribute('swell', swell);
       const index: number[] = [];
       pieces.forEach((piece, i) => {
         if (!includes(piece)) return;

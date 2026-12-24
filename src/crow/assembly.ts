@@ -9,6 +9,8 @@ export const NECK = vec(.95, 1.62);
 
 /** Render layer for the mechanism, so the x-ray lens can tint it separately. */
 export const INSIDES_LAYER = 1;
+/** Render layer for what only casts a shadow. */
+export const SHADOW_LAYER = 2;
 
 /** A joint. Parts attached to it move with its group, which starts at `rest` in crow space. */
 export interface Bone {
@@ -78,7 +80,7 @@ export interface Crow {
   /** What draws the parts: the skin, and what is under it. */
   solids: Mesh[];
   /** Adds the black shell around every part, for the ink look. */
-  addOutline: () => Mesh;
+  addOutline: () => Promise<Mesh>;
 }
 
 export interface Assembly {

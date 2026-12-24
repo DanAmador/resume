@@ -3,6 +3,7 @@ import {
   PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, WebGPURenderer,
 } from 'three/webgpu';
 import type { Pose } from '../chapters';
+import { SHADOW_LAYER } from '../crow/assembly';
 import { isSmallScreen, viewHeight, viewWidth } from '../dom';
 import { mix } from '../math';
 import { screenColor } from '../screenOutput';
@@ -50,6 +51,7 @@ function createSun(): DirectionalLight {
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(isSmallScreen ? 1024 : 2048);
   sun.shadow.autoUpdate = false; // frame() says when
+  sun.shadow.camera.layers.enable(SHADOW_LAYER);
   sun.shadow.radius = 5;
   sun.shadow.bias = -.0006;
   sun.shadow.normalBias = .02;

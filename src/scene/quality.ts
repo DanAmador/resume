@@ -12,8 +12,9 @@ const PATIENCE_MS = 15000;
 /** Lowers the resolution until the page runs smoothly. Goes back up when that turns out not to help. */
 export function createQuality(renderer: WebGPURenderer, onChange: () => void) {
   let step = isSmallScreen ? Math.min(1, STEPS.length - 1) : 0;
-  let last = 0, total = 0, count = 0;
-  let before: { average: number; step: number } | null = null; // the last change
+  let last = 0, total = 0;
+  let samples: number[] = [];
+  let before: { usual: number; step: number } | null = null; // the last change
   let quietUntil = 0;
 
   function apply(next: number) {
@@ -31,17 +32,18 @@ export function createQuality(renderer: WebGPURenderer, onChange: () => void) {
       last = now;
       if (now < quietUntil || took > 1000) return; // a hidden tab
       total += took;
-      count++;
-      if (total < SAMPLE_MS || count < 5) return;
-      const average = total / count;
-      total = count = 0;
-      if (before && average > before.average * .93) { // it's something else, such as a battery saver's 30 frames a second
+      samples.push(took);
+      if (total < SAMPLE_MS || samples.length < 7) return;
+      const usual = samples.sort((a, b) => a - b)[samples.length >> 1]; // so one stall doesn't count
+      total = 0;
+      samples = [];
+      if (before && usual > before.usual * .93) { // it's something else, such as a battery saver's 30 frames a second
         apply(before.step);
         before = null;
         quietUntil = now + PATIENCE_MS;
-      } else if (average > SLOW_MS && step < STEPS.length - 1) {
-        before = { average, step };
-        apply(average > VERY_SLOW_MS ? STEPS.length - 1 : step + 1);
+      } else if (usual > SLOW_MS && step < STEPS.length - 1) {
+        before = { usual, step };
+        apply(usual > VERY_SLOW_MS ? STEPS.length - 1 : step + 1);
         quietUntil = now + 300;
       } else before = null;
     },

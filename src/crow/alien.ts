@@ -48,7 +48,6 @@ function createTesseract() {
   const edges = new InstancedMesh(new CylinderGeometry(1, 1, 1, 8), ink, EDGES.length);
   const corners = new InstancedMesh(new SphereGeometry(1, 16, 12), glow(false), CORNERS.length);
   edges.frustumCulled = corners.frustumCulled = false;
-  edges.castShadow = true;
   group.add(edges, corners);
 
   const points = CORNERS.map(() => vec(0, 0));
@@ -146,7 +145,6 @@ const isSkin = look === 'feather';
   let wasVisible = true;
   const batch = createBatch(solids, group);
   const feathers = batch.draw(crowMaterial('alien'), piece => piece.look === 'feather');
-  feathers.castShadow = true;
   const meshes = [
     feathers,
     batch.draw(forPieces(glow(true)), piece => piece.look === 'eye'),

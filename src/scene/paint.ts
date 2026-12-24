@@ -1,6 +1,6 @@
 import { type Mesh, type Object3D, type Raycaster, type Vector3 } from 'three/webgpu';
 import type { Crow } from '../crow/assembly';
-import { createOutline, inked, setSplatter, SPLATTERS } from '../crow/ink';
+import { createOutline, inked, setSplatter, SPLATTERS, splattersUsed } from '../crow/ink';
 import { prefersReducedMotion } from '../dom';
 import { clamp, vec } from '../math';
 
@@ -19,10 +19,10 @@ const FIRST: [number, number, number, number][] = [
 const splat = (t: number) => t >= 1 ? 1 : 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
 /** The Mis-Wired chapter: ink outlines, and paint that every click adds to. */
-export function createPaint({ parts, addOutline }: Crow, stand: Object3D) {
+export async function createPaint({ parts, addOutline }: Crow, stand: Object3D) {
   const skins = parts.filter(part => part.isSkin);
   const partOf = new Map<Object3D, (typeof parts)[number]>(skins.map(part => [part.mesh, part]));
-  const outlines: Mesh[] = [addOutline()];
+  const outlines: Mesh[] = [await addOutline()];
   const standMeshes: Mesh[] = [];
   stand.traverse(o => { if (o.userData.outlined) standMeshes.push(o as Mesh); });
   outlines.push(...standMeshes.map(createOutline));
@@ -48,6 +48,7 @@ export function createPaint({ parts, addOutline }: Crow, stand: Object3D) {
     /** `amount` is 0 to 1. */
     update(time: number, amount: number) {
       inked.value = amount;
+      splattersUsed.value = Math.min(next, SPLATTERS);
       for (const outline of outlines) outline.visible = amount > .05;
       if (!amount) return;
       landed.forEach(({ at, radius, time: landedAt }, i) => {
