@@ -1,35 +1,16 @@
 import {
   bool, floor, Fn, If, fract, hash, mix, mx_fractal_noise_float, mx_noise_float, normalView, positionView,
-  positionViewDirection, positionWorld, sin, smoothstep, uniform, vec2, vec3, vec4,
+  positionViewDirection, positionWorld, sin, smoothstep, uniform, varying, vec2, vec3, vec4,
 } from 'three/tsl';
-import { DoubleSide, type MeshPhysicalMaterialParameters, MeshPhysicalNodeMaterial } from 'three/webgpu';
+import {
+  BackSide, DoubleSide, MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, type NodeMaterial,
+} from 'three/webgpu';
+import { isSmallScreen } from '../dom';
 import { screenOutput, toSRGB } from '../screenOutput';
-import { inkOutput, outlineMaterial } from './ink';
-
-const physical = (color: string, metalness: number, roughness: number, extra: MeshPhysicalMaterialParameters = {}) =>
-  new MeshPhysicalNodeMaterial({ color, metalness, roughness, side: DoubleSide, ...extra });
-
-const MATERIALS = {
-  shell: physical('#101216', .55, .34, {
-    clearcoat: 1, clearcoatRoughness: .18, iridescence: .6, iridescenceIOR: 1.8, iridescenceThicknessMaximum: 345,
-  }),
-  feather: physical('#14161c', .7, .36, {
-    clearcoat: .6, clearcoatRoughness: .25, iridescence: .9, iridescenceIOR: 1.9, iridescenceThicknessMaximum: 330,
-  }),
-  beak: physical('#1b1c1e', .8, .28),
-  steel: physical('#a9adb0', 1, .26),
-  brass: physical('#c1924a', 1, .27),
-  copper: physical('#c8683d', 1, .3),
-  glass: physical('#050506', .1, .04, { clearcoat: 1 }),
-  hot: physical('#e4481f', .1, .4),
-  gloss: physical('#ffffff', 0, .42, { clearcoat: 1, clearcoatRoughness: .16 }),
-};
-
-export type MaterialName = keyof typeof MATERIALS;
-export const MATERIAL_NAMES = Object.keys(MATERIALS) as MaterialName[];
-
-/** The outside of the bird. Everything else is mechanism. */
-export const isSkin = (name: MaterialName) => name === 'shell' || name === 'feather' || name === 'beak';
+import { forPieces } from './batch';
+import { inked, inkOutput } from './ink';
+import { pieceRow, pieceTexel } from './partTable';
+import { KIND } from './surfaces';
 
 /**
  * A world x position, shared by every crow material and the splats.
@@ -44,7 +25,6 @@ const pastSweep = positionWorld.x.sub(sweep)
 
 /** `maskNode` for everything the sweep cuts away. */
 export const cutAway = pastSweep.greaterThanEqual(0);
-outlineMaterial.maskNode = cutAway;
 
 /** The cut edge glows. */
 const sweepGlow = vec3(1, .62, .2).mul(1.6).mul(smoothstep(0, .09, pastSweep).oneMinus());
@@ -78,32 +58,67 @@ function createOtherworld() {
   return nebula.add(vec3(.85, 1, .92).mul(light)).add(edge);
 }
 
-/** `outputNode` for the skin: it burns away to the other side in patches. */
-const skinOutput = Fn(() => {
-  const color = vec4(screenOutput).toVar();
-  If(otherworld.greaterThan(.001), () => { // costly, so only where it shows
+/** What one piece is made of, the same for all its vertices. See partTable.ts. */
+const color = varying(pieceTexel(4, pieceRow).rgb);
+const shine = varying(pieceTexel(5, pieceRow));
+const ink = varying(pieceTexel(6, pieceRow));
+const onSkin = ink.w.sub(KIND.skin).abs().lessThan(.5);
+
+/** The skin burns away to the other side in patches. */
+const alienOutput = Fn(() => {
+  const result = vec4(screenOutput).toVar();
+  If(otherworld.greaterThan(.001).and(onSkin), () => {
     const patch = mx_noise_float(positionWorld.mul(2.6)).mul(.5).add(.5);
     const past = otherworld.mul(1.3).sub(.15).sub(patch);
     const burn = smoothstep(.07, 0, past.abs()).mul(smoothstep(0, .05, otherworld)).mul(smoothstep(.95, 1, otherworld).oneMinus());
     const window = vec4(toSRGB(createOtherworld().add(vec3(.3, 1, .3).mul(burn))), 1);
     // some of the real light stays, so the feathers keep their shape
-    color.assign(mix(color, window.add(vec4(color.rgb.mul(.28), 0)), smoothstep(-.02, .02, past)));
+    result.assign(mix(result, window.add(vec4(result.rgb.mul(.28), 0)), smoothstep(-.02, .02, past)));
   });
-  return color;
+  return result;
 })();
 
-const OUTPUTS = Object.fromEntries(MATERIAL_NAMES.map(name =>
-  [name, inkOutput(name, isSkin(name) ? skinOutput : screenOutput, isSkin(name))])) as Record<MaterialName, ReturnType<typeof inkOutput>>;
+/** What the skin reflects, teal to violet at the edges: a cheap stand-in for varnish and iridescence. */
+const film = (() => {
+  const fresnel = normalView.dot(positionViewDirection).abs().oneMinus();
+  return mix(vec3(.012, .1, .125), vec3(.13, .045, .24), smoothstep(.1, .75, fresnel)).mul(shine.w).mul(inked.oneMinus());
+})();
 
-/** Before any paint. */
-export const baseColorOf = (name: MaterialName) => MATERIALS[name].color.clone();
+/** Only 'plain' is needed at first. The others cost more, and can also be cut away by the sweep. */
+export type Look = 'plain' | 'ink' | 'alien';
+const looks = new Map<Look, NodeMaterial>();
 
-/** A new material that takes part in every look: splats, ink and otherworld. */
-export function createMaterial(name: MaterialName): MeshPhysicalNodeMaterial {
-  const material = MATERIALS[name].clone();
+/** The one material of every crow, in the look a chapter needs. */
+export function crowMaterial(look: Look): NodeMaterial {
+  const known = looks.get(look);
+  if (known) return known;
+  let material: MeshStandardNodeMaterial;
+  if (isSmallScreen) {
+    material = new MeshStandardNodeMaterial();
+    material.colorNode = color.add(film);
+  } else {
+    const full = material = new MeshPhysicalNodeMaterial({ clearcoatRoughness: .2, iridescenceIOR: 1.85, iridescenceThicknessMaximum: 338 });
+    full.colorNode = color;
+    full.clearcoatNode = shine.z;
+    full.iridescenceNode = shine.w.mul(inked.oneMinus());
+  }
+  material.side = DoubleSide;
+  material.metalnessNode = mix(shine.x, .05, inked);
+  material.roughnessNode = isSmallScreen ? shine.y.sub(shine.z.mul(.08)) : shine.y;
+  if (look === 'plain') material.outputNode = screenOutput;
+  else {
+    material.outputNode = look === 'ink' ? inkOutput(screenOutput, ink) : alienOutput;
+    material.maskNode = cutAway;
+    material.maskShadowNode = bool(true); // the splats cast no shadow, so the cut-away mesh still does
+    material.emissiveNode = sweepGlow;
+  }
+  looks.set(look, forPieces(material));
+  return material;
+}
+
+/** The black shell around every part. */
+export function outlineMaterial(): NodeMaterial {
+  const material = forPieces(new MeshBasicNodeMaterial({ color: '#050506', side: BackSide }), true);
   material.maskNode = cutAway;
-  material.maskShadowNode = bool(true); // the splats cast no shadow, so the cut-away mesh still does
-  material.emissiveNode = sweepGlow;
-  material.outputNode = OUTPUTS[name];
   return material;
 }

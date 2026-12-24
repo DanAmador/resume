@@ -3,7 +3,7 @@ import { clamp, mix, range, vec } from '../math';
 import type { AddPart, Assembly } from './assembly';
 import { torso } from './body';
 import { ball, plate, rod, type Surface } from './geometry';
-import type { MaterialName } from './materials';
+import type { SurfaceName } from './surfaces';
 
 /** The torso's u at a given x, by bisection. */
 function torsoAt(x: number): number {
@@ -50,7 +50,7 @@ interface Feather {
   angle: number;
   /** Distance above the torso, so rows overlap. */
   layer: number;
-  material: MaterialName;
+  material: SurfaceName;
   explode: Vector3;
   delay: number;
 }

@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, type BufferGeometry, CylinderGeometry, ExtrudeGeometry, Group, InstancedMesh, LatheGeometry, Matrix4,
+  BoxGeometry, type BufferGeometry, CylinderGeometry, ExtrudeGeometry, Group, InstancedMesh, LatheGeometry, type Material, Matrix4,
   Mesh, type MeshStandardNodeMaterial, Shape, TorusGeometry, Vector2,
 } from 'three/webgpu';
 import type { Pose } from '../chapters';
@@ -30,8 +30,17 @@ const MATERIALS = {
   hot: standard({ color: '#e4481f', roughness: .45 }),
 };
 
-for (const material of Object.values(MATERIALS)) material.outputNode = greyOutput;
-MATERIALS.stone.outputNode = spilledOutput;
+/** The same materials in ink. Made when first needed, because their shaders are slow to build. */
+const inked = new Map<Material, Material>();
+function inInk(material: Material): Material {
+  let ink = inked.get(material);
+  if (!ink) {
+    ink = (material as MeshStandardNodeMaterial).clone();
+    (ink as MeshStandardNodeMaterial).outputNode = material === MATERIALS.stone ? spilledOutput : greyOutput;
+    inked.set(material, ink);
+  }
+  return ink;
+}
 
 function solid(geometry: BufferGeometry, material: MeshStandardNodeMaterial) {
   const mesh = new Mesh(geometry, material);
@@ -104,8 +113,17 @@ export function createStand() {
 
   group.add(table, base, pinion);
 
+  const meshes: { mesh: Mesh; plain: Material }[] = [];
+  group.traverse(o => { if (o instanceof Mesh) meshes.push({ mesh: o, plain: o.material }); });
+  let isInked = false;
+
   return {
     group,
+    setInk(on: boolean) {
+      if (on === isInked) return;
+      isInked = on;
+      for (const { mesh, plain } of meshes) mesh.material = on ? inInk(plain) : plain;
+    },
     update({ open, splat, alien }: Pose, turn: number) {
       group.position.y = STAND_TOP - open * 9 - (splat + alien) * 7;
       group.visible = open < .6 && splat + alien < .7;

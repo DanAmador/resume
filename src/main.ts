@@ -1,11 +1,10 @@
-import { type Ray, Raycaster } from 'three/webgpu';
+import { type Object3D, type Ray, Raycaster } from 'three/webgpu';
 import { type Pose, poseAt, scrollProgress } from './chapters';
 import { createCrow } from './crow';
 import { INSIDES_LAYER } from './crow/assembly';
 import { createAlien } from './crow/alien';
-import { paintMaterials } from './crow/batch';
 import { inked } from './crow/ink';
-import { otherworld, otherworldTime, sweep } from './crow/materials';
+import { crowMaterial, type Look, otherworld, otherworldTime, sweep } from './crow/materials';
 import { uploadPieces } from './crow/partTable';
 import { byId, isSmallScreen, measureView, prefersReducedMotion, viewHeight, viewWidth } from './dom';
 import { clamp, createRandom, ease, mix, vec } from './math';
@@ -16,6 +15,7 @@ import { createGloom, SIP } from './scene/gloom';
 import { createGraph } from './scene/graph';
 import { createLens, type LensMode } from './scene/lens';
 import { createMood } from './scene/mood';
+import { setTime, share } from './scene/pace';
 import { createPaint } from './scene/paint';
 import { createPlumage } from './scene/plumage';
 import { createPointer } from './scene/pointer';
@@ -36,8 +36,6 @@ declare global {
 
 const query = new URLSearchParams(location.search);
 const isStill = query.has('still');
-const INTRO_DELAY = .5;
-const INTRO_SECONDS = 2.2;
 /** Frames between two shadow renders, and between two sorts of the splats. */
 const SHADOW_EVERY = isSmallScreen ? 2 : 1;
 const SORT_EVERY = isSmallScreen ? 3 : 2;
@@ -50,21 +48,22 @@ camera.layers.enable(INSIDES_LAYER);
 
 const random = createRandom(7);
 const crow = createCrow(random);
-const alien = createAlien(crow);
 const stand = createStand();
-const paint = createPaint(crow, stand.group);
-const graph = createGraph(crow);
 const dizzy = createDizzy();
-const gloom = createGloom(crow);
-const field = createField(isSmallScreen ? 24000 : 80000);
-const splats = createSplats(crow.parts, [
-  { sources: alien.solids, count: isSmallScreen ? 2500 : 5000 },
-], random, isSmallScreen ? { crow: 20000, landscape: 18000 } : { crow: 52000, landscape: 45000 });
 scene.matrixWorldAutoUpdate = false; // frame() does it once, and the lens needs no second time
-scene.add(crow.group, splats.mesh, stand.group, field.group, gloom.group, dizzy.gears);
+scene.add(crow.group, stand.group, dizzy.gears);
 
 const raycaster = new Raycaster();
-const plumage = createPlumage(crow, graph.layout);
+const plumage = createPlumage(crow);
+
+// What later chapters need. Built in the background once the crow is on screen, so it doesn't wait for them.
+let gloom: ReturnType<typeof createGloom> | undefined;
+let graph: ReturnType<typeof createGraph> | undefined;
+let paint: ReturnType<typeof createPaint> | undefined;
+let alien: ReturnType<typeof createAlien> | undefined;
+let field: ReturnType<typeof createField> | undefined;
+let splats: ReturnType<typeof createSplats> | undefined;
+let lens: ReturnType<typeof createLens> | undefined;
 
 /** Close enough to a part to mean the crow, also when it is in pieces. */
 function pointsAtCrow(ray: Ray): boolean {
@@ -79,17 +78,17 @@ const pointer = createPointer(canvas, {
     raycaster.setFromCamera(pointer.aim, camera);
     plumage.ruffle(raycaster.ray);
     mood.click();
-    gloom.cheer(performance.now() / 1000);
-    if (inked.value > .5) paint.throw(performance.now() / 1000, raycaster);
-    if (graph.group.visible) {
+    gloom?.cheer(performance.now() / 1000);
+    if (inked.value > .5) paint?.throw(performance.now() / 1000, raycaster);
+    if (graph?.group.visible) {
       const { x, y } = cursorPixels();
       graph.pulse(performance.now() / 1000, camera, x, y);
     }
-    if (field.group.visible) field.next(performance.now() / 1000, raycaster.ray);
+    if (field?.group.visible) field.next(performance.now() / 1000, raycaster.ray);
   },
   onHold() {
     raycaster.setFromCamera(pointer.aim, camera);
-    if (!pointsAtCrow(raycaster.ray)) return false;
+    if (!lens || !pointsAtCrow(raycaster.ray)) return false;
     lens.open();
     return true;
   },
@@ -102,20 +101,16 @@ const mood = createMood();
 const stance = createStance(crow);
 crow.head.rotation.order = 'YZX';
 crow.group.rotation.order = 'ZXY'; // lean after turning, so it leans the same way whatever it faces
-const lens = createLens({
-  renderer, scene, camera, splats, stand: stand.group, crow, field,
-  hidden: [...graph.extras, gloom.group, dizzy.gears, ...paint.outlines],
-});
 
 // the keyboard's way to hold the crow
 let keyHeld = false;
 canvas.addEventListener('keydown', event => {
   const holds = event.key === 'Enter' || event.key === ' ';
-  if (!holds && !lens.nudge(event.key)) return;
+  if (!holds && !lens?.nudge(event.key)) return;
   event.preventDefault();
   if (!holds || event.repeat) return;
   keyHeld = true;
-  lens.open();
+  lens?.open();
 });
 canvas.addEventListener('keyup', event => { if (event.key === 'Enter' || event.key === ' ') keyHeld = false; });
 canvas.addEventListener('blur', () => { keyHeld = false; });
@@ -124,14 +119,14 @@ canvas.addEventListener('blur', () => { keyHeld = false; });
 function updateLens() {
   if (pointer.holding) {
     const { x, y } = cursorPixels();
-    lens.follow(x, y, pointer.touch);
-  } else if (!keyHeld && !isStill) lens.close();
+    lens?.follow(x, y, pointer.touch);
+  } else if (!keyHeld && !isStill) lens?.close();
 }
 
 function resize() {
   renderer.setSize(viewWidth(), viewHeight(), false);
   camera.aspect = viewWidth() / viewHeight();
-  lens.resize();
+  lens?.resize();
 }
 measureView(canvas);
 const quality = createQuality(renderer, resize);
@@ -139,18 +134,12 @@ addEventListener('resize', () => { if (measureView(canvas)) resize(); });
 
 let frames = 0;
 let progress = 0;
-let startedAt: number | null = null;
-
-/** 0 to 1. On load the splats turn into the solid crow, unless that would be in the way. */
-const skipIntro = prefersReducedMotion || isStill || scrollY > 200;
-const introAt = (time: number) =>
-  skipIntro ? 1 : clamp((time - (startedAt ??= time) - INTRO_DELAY) / INTRO_SECONDS);
 
 /** Body, head, eyelids and feet. */
 function poseCrow(time: number, pose: Pose, heading: number, assembled: number, snap: boolean) {
   const { group, head, eyelids } = crow;
-  gloom.feel(time, pose.gloom * assembled, (1 - mood.asleep) * (1 - dizzy.level));
-  const { level: low, sip } = gloom;
+  gloom?.feel(time, pose.gloom * assembled, (1 - mood.asleep) * (1 - dizzy.level));
+  const { level: low, sip, sigh } = gloom ?? { level: 0, sip: 0, sigh: 0 };
   const bodyYaw = gaze.bodyYaw * (1 - sip); // squarely in front of the mug
 
   // body: a dizzy one sways in circles over its feet
@@ -160,15 +149,15 @@ function poseCrow(time: number, pose: Pose, heading: number, assembled: number, 
   const swayZ = Math.sin(angle) * sway;
   const bob = prefersReducedMotion ? 0 : Math.sin(time * 1.3) * .012 * pose.open;
   const hover = pose.alien * (.6 + (prefersReducedMotion ? 0 : .07 * Math.sin(time * .9)));
-  const height = hover + pose.open * .25 + bob + (mood.hop - mood.crouch - sway * .4) * assembled - low * (.13 + gloom.sigh * .05);
-  group.rotation.set(swayZ * .9, heading + bodyYaw, -swayX * .9 - low * (.13 + gloom.sigh * .03));
+  const height = hover + pose.open * .25 + bob + (mood.hop - mood.crouch - sway * .4) * assembled - low * (.13 + sigh * .05);
+  group.rotation.set(swayZ * .9, heading + bodyYaw, -swayX * .9 - low * (.13 + sigh * .03));
   group.rotation.z = mix(group.rotation.z, SIP.lean, sip);
   group.position.set(swayX, mix(height, SIP.height, sip), swayZ);
 
   // head
   const look = mood.head(gaze.head);
   const spin = dizzy.head();
-  const sad = gloom.head(look, time);
+  const sad = gloom?.head(look, time) ?? look;
   look.roll = mix(look.roll, sad.roll, low);
   look.yaw = mix(look.yaw, sad.yaw, low);
   look.pitch = mix(look.pitch, sad.pitch, low);
@@ -179,7 +168,7 @@ function poseCrow(time: number, pose: Pose, heading: number, assembled: number, 
   );
   const slurp = prefersReducedMotion ? 0 : .025 * Math.sin(time * 9) * sip;
   head.rotation.set(mix(head.rotation.x, 0, sip), mix(head.rotation.y, 0, sip), mix(head.rotation.z, SIP.pitch + slurp, sip));
-  const eyesClosed = Math.max(mood.eyesClosed, dizzy.level * .35, low * (.52 + gloom.sigh * .12));
+  const eyesClosed = Math.max(mood.eyesClosed, dizzy.level * .35, low * (.52 + sigh * .12));
   for (const lid of eyelids) lid.rotation.x = Math.PI * (1 - eyesClosed) * assembled;
 
   // feet: on the turntable, or on the waymarker once the landscape is there
@@ -189,23 +178,30 @@ function poseCrow(time: number, pose: Pose, heading: number, assembled: number, 
   const lean = { x: Math.cos(angle - heading) * sway * .8, z: 0 };
   stance.update({ time, heading, bodyYaw, lean, hop: mood.hop, ground, weight: assembled, snap });
 
-  plumage.gape(Math.max(mood.beak, dizzy.level * .5, low * clamp(gloom.sigh) * .35));
+  plumage.gape(Math.max(mood.beak, dizzy.level * .5, low * clamp(sigh) * .35));
   plumage.fluff(mood.fluff);
 
-  alien.update(time, pose.alien, { eyesClosed, excited: Math.max(mood.fluff, dizzy.level * .7) });
+  alien?.update(time, pose.alien, { eyesClosed, excited: Math.max(mood.fluff, dizzy.level * .7) });
   otherworld.value = pose.alien;
   otherworldTime.value = prefersReducedMotion ? 0 : time;
 
-  gloom.update(time, pose.gloom * assembled, heading);
+  gloom?.update(time, pose.gloom * assembled, heading);
   dizzy.placeGears(head.getWorldPosition(vec(0, 0)).add(vec(.2, .78)));
 }
 
-/** `snap` skips all easing, so one frame shows the final state. */
-function frame(now: number, snap = false) {
+/** `snap` skips all easing, so one frame shows the final state. Without `draws` it only moves things. */
+function frame(now: number, snap = false, draws = true) {
   const time = now / 1000;
+  setTime(time);
   const target = scrollProgress();
-  progress = snap || prefersReducedMotion ? target : mix(progress, target, .09);
+  progress = snap || prefersReducedMotion ? target : mix(progress, target, share(.09));
   const pose = poseAt(progress);
+  // a chapter that isn't built yet shows the plain crow
+  if (!gloom) pose.gloom = 0;
+  if (!graph) pose.graph = pose.open = 0;
+  if (!paint) pose.paint = 0;
+  if (!splats) pose.splat = 0;
+  if (!alien || !field) pose.alien = 0;
 
   // crow
   pointer.settle();
@@ -217,33 +213,40 @@ function frame(now: number, snap = false) {
   poseCrow(time, pose, heading, assembled, snap);
   raycaster.setFromCamera(pointer.aim, camera);
   const hoverRay = pointer.hovers && !pointer.dragging ? raycaster.ray : null;
-  plumage.update(time, pose, hoverRay);
+  plumage.update(time, pose, hoverRay, graph?.layout);
 
   // mesh to splats, from left to right
-  const wipe = Math.max(pose.splat, 1 - ease(introAt(time)));
+  const wipe = pose.splat;
   sweep.value = mix(-5.5, 5.5, wipe);
   const showSplats = wipe > .001;
 
   // surroundings
-  paint.update(time, pose.paint);
+  paint?.update(time, pose.paint);
+  stand.setInk(pose.paint > .001);
   stand.update(pose, heading);
-  field.update(time, pose.alien, pointer.yaw, hoverRay, snap);
+  field?.update(time, pose.alien, pointer.yaw, hoverRay, snap);
   scene.updateMatrixWorld();
   uploadPieces(pose.paint);
-  paintMaterials(pose.paint);
   poseCamera(camera, pose);
-  graph.update(time, pose.graph, camera, hoverRay && cursorPixels());
+  graph?.update(time, pose.graph, camera, hoverRay && cursorPixels());
 
-  splats.uniforms.time.value = prefersReducedMotion ? 0 : time;
-  splats.uniforms.land.value = pose.splat;
-  splats.uniforms.landTurn.value = pointer.yaw;
-  if (showSplats || lens.needsSplats()) splats.update(camera, pose.splat > .02, snap ? 1 : SORT_EVERY);
+  if (splats) {
+    splats.uniforms.time.value = prefersReducedMotion ? 0 : time;
+    splats.uniforms.land.value = pose.splat;
+    splats.uniforms.landTurn.value = pointer.yaw;
+    if (showSplats || lens?.needsSplats()) splats.update(camera, pose.splat > .02, snap ? 1 : SORT_EVERY);
+    splats.mesh.visible = showSplats;
+  }
   crow.group.visible = wipe < .999;
-  for (const mesh of crow.solids) mesh.visible = pose.graph < .98; // by then every part is inside its node
-  splats.mesh.visible = showSplats;
+  const material = crowMaterial(pose.paint > .001 ? 'ink' : pose.alien > .001 || showSplats ? 'alien' : 'plain');
+  for (const mesh of crow.solids) {
+    mesh.material = material;
+    mesh.visible = pose.graph < .98; // by then every part is inside its node
+  }
 
+  if (!draws) return;
   updateLens();
-  lens.render();
+  lens?.render();
 
   // every other frame is enough for the soft shadow, and nothing solid is left once it is all splats
   frames++;
@@ -252,9 +255,66 @@ function frame(now: number, snap = false) {
   renderer.render(scene, camera);
 }
 
+/** Everything after the first chapter, one thing at a time. `pause` runs before each. */
+async function buildChapters(pause: () => Promise<unknown>) {
+  const ready = (...objects: Object3D[]) => isStill ? undefined : warmUp(renderer, scene, camera, objects);
+  const probe = (look: Look) => { // a mesh nobody sees, to build the crow's other materials
+    const mesh = crow.solids[0].clone();
+    mesh.material = crowMaterial(look);
+    return mesh;
+  };
+
+  await pause();
+  const newGloom = createGloom(crow);
+  scene.add(newGloom.group);
+  newGloom.update(0, 0, 0);
+  await ready(...newGloom.group.children);
+  gloom = newGloom;
+
+  await pause();
+  const newGraph = createGraph(crow);
+  newGraph.group.visible = false;
+  await ready(newGraph.group);
+  graph = newGraph;
+
+  await pause();
+  const newPaint = createPaint(crow, stand.group);
+  await ready(probe('ink'), ...newPaint.outlines);
+  paint = newPaint;
+
+  await pause();
+  const newAlien = createAlien(crow);
+  newAlien.update(0, 0, { eyesClosed: 0, excited: 0 });
+  await pause();
+  const newSplats = createSplats(crow.parts, [
+    { sources: newAlien.solids, count: isSmallScreen ? 2500 : 5000 },
+  ], random, isSmallScreen ? { crow: 20000, landscape: 18000 } : { crow: 52000, landscape: 45000 });
+  scene.add(newSplats.mesh);
+  await ready(probe('alien'), newSplats.mesh);
+  splats = newSplats;
+
+  await pause();
+  const newField = createField(isSmallScreen ? 24000 : 80000);
+  newField.group.visible = false;
+  scene.add(newField.group);
+  await ready(...newAlien.meshes, newField.soil, newField.wheat);
+  alien = newAlien;
+  field = newField;
+
+  lens = createLens({
+    renderer, scene, camera, splats, stand: stand.group, crow, field,
+    hidden: [...graph.extras, gloom.group, dizzy.gears, ...paint.outlines],
+  });
+  lens.resize();
+}
+
+const poster = byId('poster');
+
 if (isStill) {
+  await buildChapters(async () => {});
+  poster.hidden = true;
   window.still = (mode, x, y, now = 0) => {
-    if (mode) lens.open(mode);
+    if (mode) lens?.open(mode);
     if (x !== undefined && y !== undefined) {
       pointer.aim.set(x, -y);
       pointer.hovers = true;
@@ -264,16 +324,24 @@ if (isStill) {
     for (let i = 0; i < frames; i++) frame(now, true);
     return crow.parts.length;
   };
+} else if (import.meta.env.DEV && query.has('poster')) {
+  poster.hidden = true;
+  const { savePoster } = await import('./poster');
+  renderer.setPixelRatio(2);
+  resize();
+  frame(0, true);
+  await savePoster(canvas, () => frame(0, true));
 } else {
+  frame(performance.now(), true, false); // everything in place, nothing drawn yet
+  await renderer.compileAsync(scene, camera); // leaves the page free to scroll meanwhile
+  const showStats = query.has('stats') ? (await import('./scene/stats')).createStats(renderer) : null;
   renderer.setAnimationLoop(time => {
     quality.watch(time);
+    const started = performance.now();
     frame(time);
+    showStats?.(performance.now() - started);
+    if (frames === 3) poster.classList.add('done');
   });
-  setTimeout(() => void warmUp(renderer, scene, camera, [
-    ...gloom.group.children, graph.group, crow.outline, ...alien.meshes, field.soil, field.wheat,
-  ]), (INTRO_DELAY + INTRO_SECONDS) * 1000);
+  await new Promise(resolve => setTimeout(resolve, 600));
+  await buildChapters(() => new Promise(resolve => setTimeout(resolve, 60)));
 }
-
-const status = byId('fail');
-status.hidden = true;
-status.textContent = '';

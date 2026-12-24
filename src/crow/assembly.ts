@@ -1,8 +1,9 @@
 import { type BufferGeometry, type Color, Group, type Mesh, type Vector3 } from 'three/webgpu';
 import { type Random, vec } from '../math';
-import { type BatchPiece, createHolder, sharedMaterial } from './batch';
+import { createHolder } from './batch';
 import { PAINTS } from './ink';
-import { baseColorOf, isSkin, type MaterialName } from './materials';
+import type { Piece } from './partTable';
+import { isSkin, type SurfaceName, SURFACES } from './surfaces';
 
 export const NECK = vec(.95, 1.62);
 
@@ -18,7 +19,9 @@ export interface Bone {
 /** A region of the anatomy, and a community in the graph. */
 export type Community = 'head' | 'body' | 'skeleton' | 'drive' | 'leftWing' | 'rightWing' | 'tail' | 'legs';
 
-export interface Part extends BatchPiece {
+export interface Part extends Piece {
+  /** Moves with a bone, so it is never hidden inside the body. */
+  onBone: boolean;
   community: Community;
   /** Can be raised by the cursor or a ripple. */
   lifts: boolean;
@@ -50,7 +53,7 @@ export interface PartOptions {
   delay?: number;
 }
 
-export type AddPart = (geometry: BufferGeometry, material: MaterialName, explode: Vector3, options?: PartOptions) => void;
+export type AddPart = (geometry: BufferGeometry, surface: SurfaceName, explode: Vector3, options?: PartOptions) => void;
 
 export interface Leg {
   /** Where the joints are at rest. */
@@ -72,10 +75,10 @@ export interface Crow {
   eyelids: Group[];
   legs: Leg[];
   parts: Part[];
-  /** What draws the parts: a mesh per material. */
+  /** What draws the parts: the skin, and what is under it. */
   solids: Mesh[];
-  /** The black shell around every part, for the ink look. */
-  outline: Mesh;
+  /** Adds the black shell around every part, for the ink look. */
+  addOutline: () => Mesh;
 }
 
 export interface Assembly {
@@ -102,15 +105,15 @@ export function createAssembly(random: Random): Assembly {
   };
 
   /** Geometry arrives in crow space and is re-centred, so the part can shrink and spin about itself. */
-  const add: AddPart = (geometry, materialName, explode, { bone, fixed = false, isJaw = false, delay = 0 } = {}) => {
+  const add: AddPart = (geometry, surface, explode, { bone, fixed = false, isJaw = false, delay = 0 } = {}) => {
     geometry.computeBoundingBox();
     const center = geometry.boundingBox!.getCenter(vec(0, 0));
     geometry.setAttribute('rest', geometry.attributes.position.clone()); // where paint sticks
     geometry.translate(-center.x, -center.y, -center.z);
 
     const mesh = createHolder(geometry);
-    const baseColor = baseColorOf(materialName);
-    const skin = isSkin(materialName);
+    const baseColor = SURFACES[surface].color;
+    const skin = isSkin(surface);
 
     const home = center.clone();
     if (bone) home.sub(bone.rest);
@@ -120,12 +123,12 @@ export function createAssembly(random: Random): Assembly {
     parts.push({
       community: current,
       mesh,
-      drawnWith: sharedMaterial(materialName),
-      outlined: skin || !!bone,
+      surface,
+      onBone: !!bone,
       color: baseColor.clone(),
       isSkin: skin,
       lifts: skin && !fixed,
-      fluffs: skin && !fixed && materialName !== 'beak',
+      fluffs: skin && !fixed && surface !== 'beak',
       isJaw,
       home,
       center,

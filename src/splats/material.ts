@@ -6,13 +6,14 @@ import {
 import { type DataTexture, DoubleSide, type Node, NodeMaterial } from 'three/webgpu';
 import { sweep } from '../crow/materials';
 import { pieceTexel } from '../crow/partTable';
+import { isSmallScreen } from '../dom';
 import { toSRGB } from '../screenOutput';
 
 type Float = Node<'float'>;
 type Vec3 = Node<'vec3'>;
 
 /** How far each quad reaches, in standard deviations of its Gaussian. */
-const QUAD_REACH = 2.6;
+const QUAD_REACH = isSmallScreen ? 2.15 : 2.6; // a third fewer pixels to blend on a phone
 
 export const splatUniforms = {
   /** 0 to 1: how much of the landscape has gathered. */

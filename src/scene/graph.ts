@@ -8,6 +8,7 @@ import type { Community, Crow } from '../crow/assembly';
 import { byId, prefersReducedMotion, viewHeight, viewWidth } from '../dom';
 import { clamp, createRandom, ease, mix, range, vec } from '../math';
 import { toSRGB } from '../screenOutput';
+import { share } from './pace';
 
 // The crow as Semantra would show it: parts are nodes, touching parts are links, and each part of its
 // anatomy is a community. Colours are Semantra's territory hues with more chroma.
@@ -237,7 +238,7 @@ export function createGraph(crow: Crow) {
       hovered = cursor && amount > .8 ? nodeAt(camera, cursor.x, cursor.y) : -1;
       const focused = hovered < 0 ? -1 : communityOf[hovered];
       communities.forEach((entry, i) => {
-        entry.focus = mix(entry.focus, focused < 0 || focused === i ? 1 : .16, prefersReducedMotion ? 1 : .15);
+        entry.focus = mix(entry.focus, focused < 0 || focused === i ? 1 : .16, prefersReducedMotion ? 1 : share(.15));
         entry.territory.opacity.value = ease(clamp(amount * 3 - 2)) * (focused === i ? .3 : .17) * entry.focus;
         projected.copy(entry.anchor).applyMatrix4(body.matrixWorld).project(camera);
         entry.element.style.translate =

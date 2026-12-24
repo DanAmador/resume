@@ -11,6 +11,7 @@ import { clamp, createRandom, ease, mix as mixNumber, range, vec } from '../math
 import { standard, toSRGB } from '../screenOutput';
 import { FORMATIONS } from './cropCircles';
 import type { LensMode } from './lens';
+import { share } from './pace';
 
 const RADIUS = 4.1;
 const GROUND_Y = -2.95;
@@ -239,8 +240,8 @@ export function createField(count: number) {
       soil.position.y = GROUND_Y - uniforms.sunk.value;
 
       const place = hoverRay && !prefersReducedMotion ? locate(hoverRay) : null;
-      if (place) uniforms.cursor.value.lerp(place, uniforms.press.value < .05 ? 1 : .25);
-      uniforms.press.value = mixNumber(uniforms.press.value, place ? 1 : 0, .08);
+      if (place) uniforms.cursor.value.lerp(place, uniforms.press.value < .05 ? 1 : share(.25));
+      uniforms.press.value = mixNumber(uniforms.press.value, place ? 1 : 0, share(.08));
     },
   };
 }

@@ -19,6 +19,40 @@
 #gl:active { cursor: grabbing; }
 #gl:focus-visible { outline-offset: -3px; }
 
+/* A picture of the crow until the real one is ready. src/scene/stage.ts places the camera the same way:
+   its size follows from the camera distance in poseCamera(), and `npm run dev` + ?poster takes it again. */
+#stand-in {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 100lvh;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#poster {
+  --side: calc(min(100lvh, 100vw / 1.35) * .822);
+  position: absolute;
+  left: calc(70vw - var(--side) / 2);
+  top: calc(50lvh - var(--side) / 2);
+  width: var(--side);
+  height: var(--side);
+  max-width: none;
+  /* compression shifts the grey a little, so the edges fade into the page */
+  mask: linear-gradient(90deg, #0000, #000 9%, #000 91%, #0000), linear-gradient(#0000, #000 7%, #000 93%, #0000);
+  mask-composite: intersect;
+  transition: opacity .25s;
+}
+
+#poster.done { opacity: 0; }
+
+@media (max-width: 760px), (orientation: portrait) {
+  #poster {
+    --side: calc(min(100lvh, 200vw) * .528);
+    left: calc(50vw - var(--side) / 2);
+    top: calc(33lvh - var(--side) / 2);
+  }
+}
+
 #fail {
   position: fixed;
   inset: 40% 16px auto;

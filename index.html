@@ -7,11 +7,17 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#cbccc7">
   <link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/poster-narrow.webp" as="image" fetchpriority="high" media="(max-width: 760px), (orientation: portrait)">
+  <link rel="preload" href="/poster-wide.webp" as="image" fetchpriority="high" media="(min-width: 760.1px) and (orientation: landscape)">
   <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
   <canvas id="gl" tabindex="0" role="button" aria-label="A black mechanical crow that watches the cursor. It comes apart and changes form as the page scrolls. Hold Enter to look inside it."></canvas>
-  <p id="fail" role="status">Loading the crow…</p>
+  <p id="fail" role="status" hidden></p>
+  <picture id="stand-in">
+    <source media="(max-width: 760px), (orientation: portrait)" srcset="/poster-narrow.webp">
+    <img id="poster" src="/poster-wide.webp" alt="" fetchpriority="high">
+  </picture>
 
   <header>
     <a href="#top">Drevolan</a>

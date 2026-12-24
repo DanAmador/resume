@@ -7,7 +7,7 @@ import {
 } from 'three/webgpu';
 import { range } from '../math';
 import { pixelRatio, screenOutput, toSRGB } from '../screenOutput';
-import type { MaterialName } from './materials';
+import { KIND } from './surfaces';
 
 // The look of Mis-Wired: a black and white world with ink outlines, which gets covered in flat paint.
 
@@ -40,7 +40,7 @@ export const withInk = (base: Node<'vec4'>, ink: Node<'vec4'>) => mix(base, ink,
 const LIGHT = normalize(vec3(.35, .8, .55));
 
 /** Three flat tones with dots in between: [shade, middle, light]. */
-function tones([shade, middle, light]: [number, number, number]) {
+function tones({ x: shade, y: middle, z: light }: Node<'vec4'>) {
   const view = normalize(cameraPosition.sub(positionWorld));
   const diffuse = dot(normalWorld, LIGHT).mul(.5).add(.5);
   const shine = max(dot(normalWorld, normalize(LIGHT.add(view))), 0).pow(14);
@@ -49,31 +49,18 @@ function tones([shade, middle, light]: [number, number, number]) {
   return { grey: mix(mix(vec3(shade), vec3(middle), lit), vec3(light), bright), lit, bright };
 }
 
-/** Before any paint. The mechanism is the only thing that starts out coloured. */
-const TONES: Record<MaterialName, [number, number, number]> = {
-  shell: [.012, .06, .82],
-  feather: [.012, .045, .75],
-  beak: [.09, .42, .95],
-  steel: [.2, .7, 1],
-  brass: [.2, .7, 1],
-  copper: [.2, .7, 1],
-  glass: [.9, 1, 1],
-  hot: [.01, .01, .01],
-  gloss: [.2, .7, 1],
-};
-const FLAT: Partial<Record<MaterialName, Color>> = { brass: PAINTS[2], copper: PAINTS[0] };
-
-/** `outputNode` for a crow material once it is inked. Needs the `rest` attribute. */
-export const inkOutput = (name: MaterialName, base: Node<'vec4'>, takesPaint: boolean) => Fn(() => {
+/** `outputNode` for the crow once it is inked. `ink` is column 6 of partTable.ts. */
+export const inkOutput = (base: Node<'vec4'>, ink: Node<'vec4'>) => Fn(() => {
   const result = vec4(base).toVar();
   If(inked.greaterThan(.001), () => {
-    const { grey, lit, bright } = tones(TONES[name]);
+    const { grey, lit, bright } = tones(ink);
     const color = vec3(grey).toVar();
-    const flat = FLAT[name];
+    const is = (kind: number) => ink.w.sub(kind).abs().lessThan(.5);
     const shaded = (paint: Node<'vec3'>) => mix(paint.mul(mix(.62, 1.08, lit)), vec3(1), bright.mul(.85));
-    if (flat) color.assign(shaded(vec3(flat.r, flat.g, flat.b)));
-    if (name === 'glass') color.assign(select(normalGeometry.z.abs().greaterThan(.8), vec3(.005), color)); // a pupil
-    if (takesPaint) {
+    If(is(KIND.yellow), () => { color.assign(shaded(vec3(PAINTS[2].r, PAINTS[2].g, PAINTS[2].b))); });
+    If(is(KIND.red), () => { color.assign(shaded(vec3(PAINTS[0].r, PAINTS[0].g, PAINTS[0].b))); });
+    If(is(KIND.eye), () => { color.assign(select(normalGeometry.z.abs().greaterThan(.8), vec3(.005), color)); }); // a pupil
+    If(is(KIND.skin), () => {
       const rest = attribute<'vec3'>('rest', 'vec3');
       const ragged = mx_noise_float(rest.mul(5.5)).mul(.17).add(mx_noise_float(rest.mul(13)).mul(.09)).toVar();
       Loop(SPLATTERS, ({ i }) => {
@@ -84,7 +71,7 @@ export const inkOutput = (name: MaterialName, base: Node<'vec4'>, takesPaint: bo
           color.assign(mix(color, shaded(paintNodes.element(i.mod(PAINTS.length)) as unknown as Node<'vec3'>), cover));
         });
       });
-    }
+    });
     result.assign(withInk(base, vec4(toSRGB(color), 1)));
   });
   return result;
@@ -117,16 +104,14 @@ export const spilledOutput = (() => {
 /** `positionNode` that thickens a shape as the ink comes in. Needs addSwell(). */
 export const swollen = positionLocal.add(attribute<'vec3'>('swell', 'vec3').mul(inked.mul(.021)));
 
-/** batch.ts gives the crow's its own positions; the rest use standOutline. */
-export const outlineMaterial = new MeshBasicNodeMaterial({ color: '#050506', side: BackSide });
 const standOutline = (() => {
   const material = new MeshBasicNodeMaterial({ color: '#050506', side: BackSide });
   material.positionNode = swollen;
   return material;
 })();
 
-/** Adds the direction each corner moves to thicken the shape, the same for all vertices that share it. */
-export function addSwell(geometry: BufferGeometry) {
+/** The direction each corner moves to thicken the shape, the same for all vertices that share it. */
+export function getSwell(geometry: BufferGeometry): Float32Array {
   const { position, normal } = geometry.attributes;
   const sums = new Map<string, number[]>();
   const keys = range(position.count).map(i =>
@@ -138,16 +123,16 @@ export function addSwell(geometry: BufferGeometry) {
     sum[2] += normal.getZ(i);
     sums.set(key, sum);
   });
-  geometry.setAttribute('swell', new Float32BufferAttribute(keys.flatMap(key => {
+  return Float32Array.from(keys.flatMap(key => {
     const sum = sums.get(key)!;
     const length = Math.hypot(...sum) || 1;
     return sum.map(v => v / length);
-  }), 3));
+  }));
 }
 
 /** A black shell around a mesh that shows only past its edges. */
 export function createOutline(mesh: Mesh): Mesh {
-  if (!mesh.geometry.attributes.swell) addSwell(mesh.geometry);
+  mesh.geometry.setAttribute('swell', new Float32BufferAttribute(getSwell(mesh.geometry), 3));
   const outline = new Mesh(mesh.geometry, standOutline);
   outline.visible = false;
   mesh.add(outline);

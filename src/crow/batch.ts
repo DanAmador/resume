@@ -1,20 +1,17 @@
-import { attribute, Fn, int, mat4, normalize, normalLocal, positionLocal, varying, vec4 } from 'three/tsl';
+import { Fn, mat4, normalize, normalLocal, positionLocal, vec4 } from 'three/tsl';
 import {
   BufferGeometry, DoubleSide, Float32BufferAttribute, type Group, type Material, Mesh, MeshBasicMaterial, type NodeMaterial,
 } from 'three/webgpu';
-import { mix, range } from '../math';
-import { addSwell, outlineMaterial, swollen } from './ink';
-import { createMaterial, type MaterialName } from './materials';
-import { type Piece, pieceTexel, rowOf } from './partTable';
+import { range } from '../math';
+import { getSwell, swollen } from './ink';
+import { type Piece, pieceRow, pieceTexel, rowOf } from './partTable';
 
-// Drawing 272 parts one by one, and again for their shadows, is too much for a phone. So all pieces of one
-// material are a single mesh, and the vertex shader moves each vertex with its piece's matrix.
-
-const row = int(attribute<'float'>('piece', 'float').add(.5));
+// Drawing 272 parts one by one, and again for their shadows, is too much for a phone. So pieces are merged
+// into a few meshes, and the vertex shader moves each vertex with its piece's matrix.
 
 /** `positionNode` that puts each piece in its place, in world space. */
 const place = (swells: boolean) => Fn(() => {
-  const matrix = mat4(pieceTexel(0, row), pieceTexel(1, row), pieceTexel(2, row), pieceTexel(3, row)).toVar();
+  const matrix = mat4(pieceTexel(0, pieceRow), pieceTexel(1, pieceRow), pieceTexel(2, pieceRow), pieceTexel(3, pieceRow)).toVar();
   const position = swells ? swollen : positionLocal;
   normalLocal.assign(normalize(matrix.mul(vec4(normalLocal, 0)).xyz));
   return matrix.mul(vec4(position, 1)).xyz;
@@ -37,77 +34,50 @@ export function createHolder(geometry: BufferGeometry): Mesh {
 }
 export const isHolder = (mesh: Mesh) => mesh.material === UNDRAWN;
 
-/** One material of each kind, shared by every crow. */
-const shared = new Map<MaterialName, { material: ReturnType<typeof createMaterial>; metalness: number; iridescence: number }>();
-export function sharedMaterial(name: MaterialName) {
-  let entry = shared.get(name);
-  if (!entry) {
-    const material = forPieces(createMaterial(name));
-    material.colorNode = varying(pieceTexel(4, row).rgb);
-    entry = { material, metalness: material.metalness, iridescence: material.iridescence };
-    shared.set(name, entry);
-  }
-  return entry.material;
-}
-
-/** Paint is matt. `amount` is 0 to 1. */
-export function paintMaterials(amount: number) {
-  for (const { material, metalness, iridescence } of shared.values()) {
-    material.metalness = mix(metalness, .05, amount);
-    material.iridescence = iridescence * (1 - amount);
-  }
-}
-
-export interface BatchPiece extends Piece {
-  drawnWith: Material;
-  /** Leaves an ink outline. */
-  outlined?: boolean;
-}
-
-/** Adds one mesh per material to `parent`. They share their vertices, also with the outline. */
-export function createBatch(pieces: BatchPiece[], parent: Group) {
-  const withOutline = pieces.some(piece => piece.outlined);
-  const names = ['position', 'normal', 'rest', ...withOutline ? ['swell'] : []];
-  const arrays = names.map((): number[] => []);
-  const rows: number[] = [];
-  const indices = new Map<Material, number[]>();
-  const outlineIndex: number[] = [];
+/** Merges the pieces' vertices once. Each draw() then adds a mesh of some of them to `parent`. */
+export function createBatch<T extends Piece>(pieces: T[], parent: Group) {
+  const names = ['position', 'normal', 'rest'];
+  const total = pieces.reduce((sum, { mesh }) => sum + mesh.geometry.attributes.position.count, 0);
+  const arrays = names.map(() => new Float32Array(total * 3));
+  const rows = new Float32Array(total);
+  const starts: number[] = [];
+  let start = 0;
   for (const piece of pieces) {
-    const { geometry } = piece.mesh;
-    if (withOutline) addSwell(geometry);
-    const { count } = geometry.attributes.position;
-    const offset = rows.length;
-    names.forEach((name, k) => {
-      const values = (geometry.attributes[name] ?? geometry.attributes.position).array; // `rest` is only for painted ones
-      for (let i = 0; i < values.length; i++) arrays[k].push(values[i]);
-    });
-    const at = rowOf(piece);
-    for (let i = 0; i < count; i++) rows.push(at);
-    if (!indices.has(piece.drawnWith)) indices.set(piece.drawnWith, []);
-    const index = indices.get(piece.drawnWith)!;
-    for (const vertex of geometry.index?.array ?? range(count)) {
-      index.push(vertex + offset);
-      if (piece.outlined) outlineIndex.push(vertex + offset);
-    }
+    const { attributes } = piece.mesh.geometry;
+    names.forEach((name, k) => arrays[k].set((attributes[name] ?? attributes.position).array, start * 3)); // only the crow has `rest`
+    starts.push(start);
+    const end = start + attributes.position.count;
+    rows.fill(rowOf(piece), start, end);
+    start = end;
   }
-  const attributes = names.map((_, k) => new Float32BufferAttribute(arrays[k], 3));
+  const shared = arrays.map(array => new Float32BufferAttribute(array, 3));
   const rowAttribute = new Float32BufferAttribute(rows, 1);
 
-  const add = (index: number[], material: Material) => {
-    const geometry = new BufferGeometry();
-    names.forEach((name, k) => geometry.setAttribute(name, attributes[k]));
-    geometry.setAttribute('piece', rowAttribute);
-    geometry.setIndex(index);
-    const mesh = new Mesh(geometry, material);
-    mesh.frustumCulled = false;
-    mesh.matrixWorldAutoUpdate = false; // the pieces' matrices are in world space already
-    mesh.userData.isBatch = true;
-    parent.add(mesh);
-    return mesh;
-  };
+  return {
+    /** `swells` adds what the ink outline needs, which takes a while to work out. */
+    draw(material: Material, includes: (piece: T) => boolean = () => true, swells = false) {
+      const geometry = new BufferGeometry();
+      names.forEach((name, k) => geometry.setAttribute(name, shared[k]));
+      geometry.setAttribute('piece', rowAttribute);
+      if (swells) {
+        const swell = new Float32Array(total * 3);
+        pieces.forEach((piece, i) => { if (includes(piece)) swell.set(getSwell(piece.mesh.geometry), starts[i] * 3); });
+        geometry.setAttribute('swell', new Float32BufferAttribute(swell, 3));
+      }
+      const index: number[] = [];
+      pieces.forEach((piece, i) => {
+        if (!includes(piece)) return;
+        const { index: own, attributes } = piece.mesh.geometry;
+        for (const vertex of own?.array ?? range(attributes.position.count)) index.push(vertex + starts[i]);
+      });
+      geometry.setIndex(index);
 
-  const meshes = new Map([...indices].map(([material, index]) => [material, add(index, material)]));
-  const outline = withOutline ? add(outlineIndex, forPieces(outlineMaterial, true)) : null;
-  if (outline) outline.visible = false;
-  return { meshes, outline };
+      const mesh = new Mesh(geometry, material);
+      mesh.frustumCulled = false;
+      mesh.matrixWorldAutoUpdate = false; // the pieces' matrices are in world space already
+      mesh.userData.isBatch = true;
+      parent.add(mesh);
+      return mesh;
+    },
+  };
 }

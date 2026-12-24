@@ -2,6 +2,7 @@ import type { PerspectiveCamera } from 'three/webgpu';
 import { NECK, type Crow } from '../crow/assembly';
 import { prefersReducedMotion } from '../dom';
 import { clamp, mix, vec } from '../math';
+import { share } from './pace';
 import type { Pointer } from './pointer';
 
 export interface HeadPose {
@@ -50,10 +51,10 @@ export function createGaze({ group }: Crow, camera: PerspectiveCamera, pointer: 
         targetRoll = clamp(-nextYaw * .16 + sway, -.3, .3);
       }
 
-      gaze.bodyYaw = mix(gaze.bodyYaw, clamp(wanted * .32, -.75, .35) * (1 - .85 * open), snap ? 1 : .05);
-      gaze.head.roll = mix(gaze.head.roll, targetRoll, snap ? 1 : .15);
-      gaze.head.yaw = mix(gaze.head.yaw, targetYaw, snap ? 1 : .2);
-      gaze.head.pitch = mix(gaze.head.pitch, targetPitch, snap ? 1 : .2);
+      gaze.bodyYaw = mix(gaze.bodyYaw, clamp(wanted * .32, -.75, .35) * (1 - .85 * open), snap ? 1 : share(.05));
+      gaze.head.roll = mix(gaze.head.roll, targetRoll, snap ? 1 : share(.15));
+      gaze.head.yaw = mix(gaze.head.yaw, targetYaw, snap ? 1 : share(.2));
+      gaze.head.pitch = mix(gaze.head.pitch, targetPitch, snap ? 1 : share(.2));
     },
   };
   return gaze;

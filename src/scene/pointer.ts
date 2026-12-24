@@ -1,5 +1,6 @@
 import { Vector2 } from 'three/webgpu';
 import { viewHeight, viewWidth } from '../dom';
+import { decay, ticksPassed } from './pace';
 
 const TAP_DISTANCE = 6;
 const HOLD_MS = 220;
@@ -53,9 +54,9 @@ export function createPointer(
     /** One frame of momentum after a drag. */
     settle() {
       if (pointer.dragging) return;
-      pointer.yaw += velocity;
-      velocity *= .93;
-      pointer.yaw *= .985;
+      pointer.yaw += velocity * ticksPassed();
+      velocity *= decay(.93);
+      pointer.yaw *= decay(.985);
     },
   };
   let velocity = 0;

@@ -3,6 +3,7 @@ import type { Pose } from '../chapters';
 import type { Crow, Part } from '../crow/assembly';
 import { prefersReducedMotion } from '../dom';
 import { clamp, ease, mix, vec } from '../math';
+import { decay, share } from './pace';
 
 const RIPPLE_SECONDS = 1.6;
 const RIPPLE_SPEED = 3.6;
@@ -10,8 +11,8 @@ const RIPPLE_SPEED = 3.6;
 const SLIP_SECONDS = 1.1;
 const SLIP_EVERY = 5;
 
-/** `nodes` is where the graph puts each part. Moves and colours every part: exploded view, graph, paint, hover lift and click ripple. */
-export function createPlumage({ parts }: Crow, nodes: Vector3[]) {
+/** Moves and colours every part: exploded view, graph, paint, hover lift and click ripple. */
+export function createPlumage({ parts }: Crow) {
   const ripple = { startedAt: -9, origin: vec(0, 0) };
   const position = vec(0, 0);
   let caw = 0; // 1 opens the beak
@@ -46,9 +47,10 @@ export function createPlumage({ parts }: Crow, nodes: Vector3[]) {
       caw = Math.max(caw, amount);
     },
 
-    /** Needs up-to-date world matrices. `hoverRay` is null when nothing hovers. */
-    update(time: number, { open, graph, paint, alien, gloom }: Pose, hoverRay: Ray | null) {
-      caw *= .93;
+    /** `nodes` is where the graph puts each part. `hoverRay` is null when nothing hovers. */
+    update(time: number, { open, graph, paint, alien, gloom }: Pose, hoverRay: Ray | null, nodes: Vector3[] = []) {
+      caw *= decay(.93);
+      const rise = share(.3), settle = share(.07);
       const rippleAge = time - ripple.startedAt;
       const idle = prefersReducedMotion ? 0 : 1;
       // the alien crow's plates float loose, and a band of them slips sideways now and then
@@ -58,7 +60,7 @@ export function createPlumage({ parts }: Crow, nodes: Vector3[]) {
       const tumble = paint * (1 - paint) * 8;
       parts.forEach((part, i) => {
         const lift = Math.max(targetLift(part, rippleAge, hoverRay), part.fluffs ? fluff : 0);
-        part.lift = mix(part.lift, lift, lift > part.lift ? .3 : .07);
+        part.lift = mix(part.lift, lift, lift > part.lift ? rise : settle);
 
         const away = ease(clamp((open - part.delay * .7) / (1 - part.delay * .7)));
         const { mesh } = part;

@@ -6,7 +6,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { type Crow, NECK } from '../crow/assembly';
 import { torso } from '../crow/body';
 import { plate } from '../crow/geometry';
-import { createMaterial } from '../crow/materials';
+import { createBatch, createHolder } from '../crow/batch';
+import { crowMaterial } from '../crow/materials';
+import { SURFACES } from '../crow/surfaces';
 import { prefersReducedMotion } from '../dom';
 import { clamp, createRandom, ease, mix, range, vec } from '../math';
 import { standard } from '../screenOutput';
@@ -104,14 +106,12 @@ export function createGloom({ group: body, head, parts }: Crow) {
 
   // loose feathers, copied from the shortest ones on its wing
   const wing = parts.filter(part => part.community === 'rightWing' && part.isSkin);
-  const loose = createMaterial('shell');
   const feathers = range(5).map(i => {
-    const source = wing[wing.length - 1 - i * 2].mesh;
-    const mesh = new Mesh(source.geometry, loose);
-    mesh.castShadow = true;
+    const mesh = createHolder(wing[wing.length - 1 - i * 2].mesh.geometry);
     group.add(mesh);
-    return { mesh, x: mix(-.75, .85, random()), z: mix(.35, .8, random()), turn: random() * 6 };
+    return { mesh, isSkin: true, surface: 'shell' as const, color: SURFACES.shell.color, x: mix(-.75, .85, random()), z: mix(.35, .8, random()), turn: random() * 6 };
   });
+  createBatch(feathers, group).draw(crowMaterial('plain')).castShadow = true;
 
   const matrix = new Matrix4();
   const above = vec(0, 0);
@@ -194,8 +194,10 @@ export function createGloom({ group: body, head, parts }: Crow) {
 
       feathers.forEach(({ mesh, x, z, turn }, i) => {
         const age = prefersReducedMotion ? 1 : (time - since! - 1.5 - i * FEATHER_EVERY) / FALL_SECONDS;
-        mesh.visible = age > 0;
-        if (!mesh.visible) return;
+        if (age <= 0) {
+          mesh.scale.setScalar(0);
+          return;
+        }
         const down = clamp(age);
         const swing = Math.sin(down * 13) * (1 - down);
         mesh.position.set(x + swing * .3, mix(.75, STAND_TOP + .035, down), z + (1 - down) * .1);
