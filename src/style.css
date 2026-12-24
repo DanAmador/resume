@@ -93,6 +93,7 @@ header {
 header * { pointer-events: auto; }
 
 header a {
+  white-space: nowrap;
   text-decoration: none;
   font-weight: 500;
   display: inline-block;
@@ -143,64 +144,98 @@ section:first-child > div {
 
 section:last-child { min-height: 100vh; }
 
-/* ---------- lens ---------- */
+/* ---------- lens: src/scene/lens.ts moves it and sets --side ---------- */
 
 #lens {
+  --size: 200px;
+  --first: -12deg; /* angle of the first mode button, clockwise from the side */
+  --step: 24deg;
+  --side: 1; /* 1 puts the modes on the right, -1 on the left */
   position: fixed;
   z-index: 4;
   left: 0;
   top: 0;
-  width: 200px;
-  height: 200px;
-  margin: -100px;
-  border-radius: 50%;
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) / -2);
+}
+
+#lens button {
+  position: absolute;
+  padding: 0;
   border: 2px solid var(--ink);
+  border-radius: 50%;
+}
+
+#lens .ring {
+  inset: 0;
+  width: 100%;
+  height: 100%;
   background: none;
   cursor: move;
   touch-action: none;
-  padding: 0;
 }
 
-#lens::after {
-  content: "";
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--hot);
-  border: 2px solid var(--ink);
-}
-
-#modes {
-  position: fixed;
-  z-index: 5;
-  right: var(--gutter);
-  bottom: 20px;
-  display: flex;
-  border: 2px solid var(--ink);
-  border-radius: 99px;
+#lens [data-mode] {
+  --angle: calc(var(--first) + var(--step) * var(--i));
+  left: calc(50% + 50% * cos(var(--angle)) * var(--side));
+  top: calc(50% + 50% * sin(var(--angle)));
+  width: 36px;
+  height: 36px;
+  margin: -18px;
+  display: grid;
+  place-items: center;
   background: var(--bg);
-  overflow: hidden;
-}
-
-#modes button {
-  font: 500 15px "Schibsted Grotesk", system-ui, sans-serif;
   color: var(--ink);
-  background: none;
-  border: 0;
-  min-height: 44px;
-  padding: 0 16px;
   cursor: pointer;
 }
 
-#modes button[aria-pressed=true] {
-  background: var(--ink);
-  color: var(--bg);
+#lens [data-mode=xray] { --i: 0; }
+#lens [data-mode=wire] { --i: 1; }
+#lens [data-mode=normal] { --i: 2; }
+#lens [data-mode=splat] { --i: 3; }
+
+#lens [data-mode][aria-pressed=true] { background: var(--hot); }
+
+#lens svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
 }
 
-#modes button:focus-visible { outline-offset: -5px; }
+#lens .filled {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* The current mode is always named; the others on hover or focus. */
+#lens span {
+  position: absolute;
+  left: calc(100% + 6px);
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--ink);
+  color: var(--bg);
+  font: 500 14px/1.6 "Schibsted Grotesk", system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+}
+
+#lens.modes-left { --side: -1; }
+
+#lens.modes-left span {
+  left: auto;
+  right: calc(100% + 6px);
+}
+
+#lens [aria-pressed=true] span,
+#lens [data-mode]:hover span,
+#lens [data-mode]:focus-visible span { opacity: 1; }
 
 /* ---------- phones: keep in step with NARROW_WIDTH in src/scene/stage.ts ---------- */
 
@@ -209,7 +244,7 @@ section:last-child { min-height: 100vh; }
   section:first-child > div {
     width: 100%;
     justify-content: flex-end;
-    padding-bottom: 92px;
+    padding-bottom: 32px;
   }
 
   h2 { margin-bottom: 10px; }
@@ -221,22 +256,35 @@ section:last-child { min-height: 100vh; }
   }
 
   #lens {
-    width: 140px;
-    height: 140px;
-    margin: -70px;
-  }
-
-  #modes {
-    left: 16px;
-    right: 16px;
-  }
-
-  #modes button {
-    flex: 1;
-    padding: 0 4px;
-    font-size: 14px;
+    --size: 140px;
+    --first: -20deg;
+    --step: 34deg;
   }
 
   header { font-size: 15px; }
   header nav { gap: 12px; }
+}
+
+/* small phones */
+@media (max-width: 375px) {
+  header { font-size: 14px; }
+  header nav { gap: 9px; }
+}
+
+/* short phones: keep the text below the crow */
+@media (max-width: 760px) and (max-height: 720px) {
+  section > div,
+  section:first-child > div { padding-bottom: 12px; }
+
+  h2 {
+    font-size: 27px;
+    margin-bottom: 6px;
+  }
+
+  p {
+    margin-bottom: 4px;
+    font-size: 15px;
+  }
+
+  section a { padding: 5px 0; }
 }

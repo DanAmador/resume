@@ -66,19 +66,37 @@
 
     <section id="contact">
       <div>
-        <h2>Say hello</h2>
-        <p>dan@drevolan.com</p>
-        <a href="mailto:dan@drevolan.com">Write me an email</a>
+        <h2>Curious about something?</h2>
+        <p>Ask how the crow works, tell me what broke, or show me what you're building. One line is enough.</p>
+        <a href="mailto:dan@drevolan.com?subject=How%20does%20the%20crow%20work%3F">Ask about the crow</a>
+        <a href="mailto:dan@drevolan.com?subject=Something%20I%27m%20building">Tell me about your project</a>
+        <a href="mailto:dan@drevolan.com?subject=Hi%20Dan">Just say hi</a>
+        <p>Or write to dan@drevolan.com</p>
       </div>
     </section>
   </main>
 
-  <button id="lens" aria-label="Inspection lens. Drag it, or move it with the arrow keys."></button>
-  <div id="modes" role="group" aria-label="What the lens shows">
-    <button data-mode="xray" aria-pressed="true">X-ray</button>
-    <button data-mode="wire" aria-pressed="false">Wireframe</button>
-    <button data-mode="normal" aria-pressed="false">Normals</button>
-    <button data-mode="splat" aria-pressed="false">Splats</button>
+  <!-- The buttons sit on the lens rim, in this order from the top. -->
+  <div id="lens">
+    <button class="ring" aria-label="Inspection lens. Drag it, or move it with the arrow keys."></button>
+    <div role="group" aria-label="What the lens shows">
+      <button data-mode="xray" aria-pressed="true">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M4 6q6-3 12 0M4 10q6-3 12 0M5.5 14q4.5-2 9 0"/></svg>
+        <span>X-ray</span>
+      </button>
+      <button data-mode="wire" aria-pressed="false">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l7 4v7l-7 4-7-4V7zM3 7l7 4 7-4M10 11v7"/></svg>
+        <span>Wireframe</span>
+      </button>
+      <button data-mode="normal" aria-pressed="false">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16q7-6 14 0M10 13V3M7 6l3-3 3 3"/></svg>
+        <span>Normals</span>
+      </button>
+      <button data-mode="splat" aria-pressed="false">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><g class="filled"><ellipse cx="7" cy="7" rx="4" ry="2.5" transform="rotate(-30 7 7)"/><ellipse cx="14" cy="10" rx="3" ry="2" transform="rotate(40 14 10)"/><ellipse cx="8" cy="14.5" rx="3.5" ry="2" transform="rotate(10 8 14.5)"/></g></svg>
+        <span>Splats</span>
+      </button>
+    </div>
   </div>
 
   <!-- Inline and first, so it also catches a main module that fails to start. -->

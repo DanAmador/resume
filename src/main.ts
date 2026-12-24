@@ -1,5 +1,5 @@
 import { Raycaster } from 'three';
-import { FIRST_TURN, poseAt, scrollProgress } from './chapters';
+import { poseAt, scrollProgress } from './chapters';
 import { createCrow } from './crow';
 import { INSIDES_LAYER } from './crow/assembly';
 import { sweep } from './crow/materials';
@@ -10,7 +10,8 @@ import { createGaze } from './scene/gaze';
 import { createLens, type LensMode } from './scene/lens';
 import { createPlumage } from './scene/plumage';
 import { createPointer } from './scene/pointer';
-import { BACKGROUND, createCamera, createLedge, createRenderer, createScene, poseCamera, poseLedge } from './scene/stage';
+import { BACKGROUND, createCamera, createRenderer, createScene, poseCamera } from './scene/stage';
+import { createStand } from './scene/stand';
 import { createSplats } from './splats';
 
 declare global {
@@ -32,13 +33,13 @@ camera.layers.enable(INSIDES_LAYER);
 
 const random = createRandom(7);
 const crow = createCrow(random);
-const ledge = createLedge();
+const stand = createStand();
 const edges = createEdges(crow.parts);
 const isSmallScreen = Math.min(innerWidth, innerHeight) < 600;
 const splats = createSplats(crow, random, isSmallScreen
   ? { crow: 26000, landscape: 22000 }
   : { crow: 52000, landscape: 45000 });
-scene.add(crow.group, splats.mesh, ledge, edges.lines);
+scene.add(crow.group, splats.mesh, stand.group, edges.lines);
 
 const raycaster = new Raycaster();
 const plumage = createPlumage(crow.parts);
@@ -48,7 +49,7 @@ const pointer = createPointer(canvas, () => {
 });
 const gaze = createGaze(crow, camera, pointer);
 const lens = createLens({
-  renderer, scene, camera, splats, ledge, crow: crow.group, edges: edges.lines,
+  renderer, scene, camera, splats, stand: stand.group, crow: crow.group, edges: edges.lines,
 });
 
 function resize() {
@@ -91,7 +92,7 @@ function frame(now: number, snap = false) {
   const showSplats = wipe > .001;
 
   // surroundings
-  poseLedge(ledge, pose, FIRST_TURN + pointer.yaw);
+  stand.update(pose, crow.group.rotation.y);
   scene.updateMatrixWorld();
   edges.update(pose.graph);
   poseCamera(camera, pose);

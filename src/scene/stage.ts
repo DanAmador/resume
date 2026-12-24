@@ -1,6 +1,6 @@
 import {
-  ACESFilmicToneMapping, BoxGeometry, Color, DirectionalLight, DoubleSide, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, WebGLRenderer,
+  ACESFilmicToneMapping, Color, DirectionalLight, DoubleSide, Mesh, MeshBasicMaterial, PCFSoftShadowMap,
+  PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, WebGLRenderer,
 } from 'three';
 import type { Pose } from '../chapters';
 import { viewWidth } from '../dom';
@@ -11,8 +11,6 @@ export const BACKGROUND = new Color('#cbccc7');
 /** Phone layout. Keep in step with the media query in style.css. */
 const NARROW_WIDTH = 760;
 export const isNarrow = () => innerWidth <= NARROW_WIDTH;
-
-const LEDGE_Y = -1.39;
 
 export function createRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -63,23 +61,6 @@ export function createScene(renderer: WebGLRenderer): Scene {
   scene.environment = createReflections(renderer);
   scene.add(createSun());
   return scene;
-}
-
-/** What the crow stands on until the exploded view and the landscape. */
-export function createLedge() {
-  const ledge = new Mesh(
-    new BoxGeometry(3.1, .3, 1.9),
-    new MeshStandardMaterial({ color: '#b9bab4', roughness: .85 }),
-  );
-  ledge.position.set(.1, LEDGE_Y, 0);
-  ledge.receiveShadow = true;
-  return ledge;
-}
-
-export function poseLedge(ledge: Mesh, { open, splat }: Pose, turn: number) {
-  ledge.position.y = LEDGE_Y - open * 9 - splat * 7;
-  ledge.visible = open < .6 && splat < .7;
-  ledge.rotation.y = turn;
 }
 
 export const createCamera = () => new PerspectiveCamera(28, 1, .1, 80);

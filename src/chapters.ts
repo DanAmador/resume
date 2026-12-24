@@ -12,9 +12,6 @@ const TRACKS = {
 
 export type Pose = Record<keyof typeof TRACKS, number>;
 
-/** The crow's heading in the first chapter. The ledge keeps it throughout. */
-export const FIRST_TURN = TRACKS.turn[0];
-
 const sections = [...document.querySelectorAll('section')];
 const last = sections.length - 1;
 

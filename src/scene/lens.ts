@@ -32,6 +32,9 @@ const VIEWS: Record<LensMode, View> = {
 };
 const XRAY_INSIDES = xray('#ffd9a0', .13);
 
+/** Room the mode buttons and their labels need beside the lens. */
+const MODES_WIDTH = 120;
+
 const ARROW_STEPS: Record<string, [number, number]> = {
   ArrowLeft: [-24, 0],
   ArrowRight: [24, 0],
@@ -76,15 +79,16 @@ interface LensOptions {
   scene: Scene;
   camera: PerspectiveCamera;
   crow: Object3D;
-  ledge: Object3D;
+  stand: Object3D;
   edges: Object3D;
   splats: Splats;
 }
 
 /** A round lens that draws the scene a second time in another way. */
-export function createLens({ renderer, scene, camera, crow, ledge, edges, splats }: LensOptions) {
-  const button = byId<HTMLButtonElement>('lens');
-  const modeButtons = document.querySelectorAll<HTMLButtonElement>('#modes button');
+export function createLens({ renderer, scene, camera, crow, stand, edges, splats }: LensOptions) {
+  const element = byId('lens');
+  const ring = element.querySelector<HTMLButtonElement>('.ring')!;
+  const modeButtons = element.querySelectorAll<HTMLButtonElement>('[data-mode]');
   const target = new WebGLRenderTarget(4, 4, { samples: 4 });
   const porthole = createPorthole(target);
 
@@ -96,7 +100,9 @@ export function createLens({ renderer, scene, camera, crow, ledge, edges, splats
   function place(nextX: number, nextY: number) {
     x = clamp(nextX, 30, viewWidth() - 30);
     y = clamp(nextY, 60, innerHeight - 60);
-    button.style.transform = `translate(${x}px,${y}px)`;
+    element.style.transform = `translate(${x}px,${y}px)`;
+    // keep the mode buttons and their labels on screen
+    element.classList.toggle('modes-left', x + ring.offsetWidth / 2 + MODES_WIDTH > viewWidth());
   }
 
   function setMode(next: LensMode) {
@@ -104,18 +110,18 @@ export function createLens({ renderer, scene, camera, crow, ledge, edges, splats
     for (const b of modeButtons) b.setAttribute('aria-pressed', String(b.dataset.mode === next));
   }
 
-  button.addEventListener('pointerdown', event => {
+  ring.addEventListener('pointerdown', event => {
     grabOffset = [event.clientX - x, event.clientY - y];
     movedByUser = true;
-    button.setPointerCapture(event.pointerId);
+    ring.setPointerCapture(event.pointerId);
   });
-  button.addEventListener('pointermove', event => {
+  ring.addEventListener('pointermove', event => {
     if (grabOffset) place(event.clientX - grabOffset[0], event.clientY - grabOffset[1]);
   });
   const release = () => { grabOffset = null; };
-  button.addEventListener('pointerup', release);
-  button.addEventListener('pointercancel', release);
-  button.addEventListener('keydown', event => {
+  ring.addEventListener('pointerup', release);
+  ring.addEventListener('pointercancel', release);
+  ring.addEventListener('keydown', event => {
     const step = ARROW_STEPS[event.key];
     if (!step) return;
     event.preventDefault();
@@ -160,7 +166,7 @@ export function createLens({ renderer, scene, camera, crow, ledge, edges, splats
   function renderPorthole() {
     const ratio = renderer.getPixelRatio();
     porthole.uniforms.center.value.set(x * ratio, (innerHeight - y) * ratio);
-    porthole.uniforms.radius.value = button.offsetWidth / 2 * ratio - 1;
+    porthole.uniforms.radius.value = ring.offsetWidth / 2 * ratio - 1;
     renderer.autoClear = false;
     renderer.render(porthole.scene, camera);
     renderer.autoClear = true;
@@ -180,10 +186,10 @@ export function createLens({ renderer, scene, camera, crow, ledge, edges, splats
 
     /** Call after the main render. Leaves the scene as it found it. */
     render() {
-      const objects = [crow, ledge, edges, splats.mesh];
+      const objects = [crow, stand, edges, splats.mesh];
       const visibility = objects.map(o => o.visible);
       crow.visible = mode !== 'splat';
-      ledge.visible = ledge.visible && mode !== 'xray' && mode !== 'splat';
+      stand.visible = stand.visible && mode !== 'xray' && mode !== 'splat';
       edges.visible = false;
       splats.mesh.visible = mode === 'splat';
       renderer.shadowMap.autoUpdate = false;
