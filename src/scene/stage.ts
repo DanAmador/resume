@@ -1,30 +1,31 @@
 import {
-  ACESFilmicToneMapping, Color, DirectionalLight, DoubleSide, Mesh, MeshBasicMaterial, PCFSoftShadowMap,
-  PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, WebGLRenderer,
-} from 'three';
+  Color, DirectionalLight, DoubleSide, LinearSRGBColorSpace, Mesh, MeshBasicMaterial, PCFShadowMap,
+  PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, WebGPURenderer,
+} from 'three/webgpu';
 import type { Pose } from '../chapters';
 import { viewWidth } from '../dom';
 import { mix } from '../math';
+import { screenColor } from '../screenOutput';
 
-export const BACKGROUND = new Color('#cbccc7');
+export const BACKGROUND = screenColor('#cbccc7');
 
 /** Phone layout. Keep in step with the media query in style.css. */
 const NARROW_WIDTH = 760;
 export const isNarrow = () => innerWidth <= NARROW_WIDTH;
 
-export function createRenderer(canvas: HTMLCanvasElement): WebGLRenderer {
-  const renderer = new WebGLRenderer({ canvas, antialias: true });
+/** WebGPU where the browser has it, otherwise WebGL 2. */
+export async function createRenderer(canvas: HTMLCanvasElement, forceWebGL: boolean): Promise<WebGPURenderer> {
+  const renderer = new WebGPURenderer({ canvas, antialias: true, forceWebGL });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = PCFSoftShadowMap;
-  renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.setClearColor(BACKGROUND, 1);
+  renderer.shadowMap.type = PCFShadowMap;
+  renderer.outputColorSpace = LinearSRGBColorSpace; // materials convert for themselves: see screenOutput.ts
+  await renderer.init();
   return renderer;
 }
 
 /** A softbox studio, used only for reflections. */
-function createReflections(renderer: WebGLRenderer) {
+function createReflections(renderer: WebGPURenderer) {
   const studio = new Scene();
   studio.background = new Color('#4a4c4c');
   const softbox = (
@@ -56,7 +57,7 @@ function createSun(): DirectionalLight {
   return sun;
 }
 
-export function createScene(renderer: WebGLRenderer): Scene {
+export function createScene(renderer: WebGPURenderer): Scene {
   const scene = new Scene();
   scene.environment = createReflections(renderer);
   scene.add(createSun());

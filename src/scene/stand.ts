@@ -1,12 +1,13 @@
 import {
   BoxGeometry, type BufferGeometry, CylinderGeometry, ExtrudeGeometry, Group, InstancedMesh, LatheGeometry, Matrix4,
-  Mesh, MeshStandardMaterial, Shape, TorusGeometry, Vector2,
-} from 'three';
+  Mesh, type MeshStandardNodeMaterial, Shape, TorusGeometry, Vector2,
+} from 'three/webgpu';
 import type { Pose } from '../chapters';
 import { range } from '../math';
+import { standard } from '../screenOutput';
 
 /** Just under the crow's feet. Everything below is measured from here. */
-const TOP_Y = -1.24;
+export const STAND_TOP = -1.24;
 
 const DECK_RADIUS = 1.16;
 const TOOTH_DEPTH = .055;
@@ -20,15 +21,15 @@ const PINION_ANGLE = -10 * Math.PI * 2 / RING.teeth;
 const PINION_PHASE = PINION_ANGLE + Math.PI - Math.PI / PINION.teeth;
 
 const MATERIALS = {
-  stone: new MeshStandardMaterial({ color: '#b9bab4', roughness: .8 }),
-  iron: new MeshStandardMaterial({ color: '#1b1d20', metalness: .75, roughness: .42 }),
-  steel: new MeshStandardMaterial({ color: '#a9adb0', metalness: 1, roughness: .28 }),
-  brass: new MeshStandardMaterial({ color: '#c1924a', metalness: 1, roughness: .3 }),
-  ink: new MeshStandardMaterial({ color: '#2a2c2a', roughness: .7 }),
-  hot: new MeshStandardMaterial({ color: '#e4481f', roughness: .45 }),
+  stone: standard({ color: '#b9bab4', roughness: .8 }),
+  iron: standard({ color: '#1b1d20', metalness: .75, roughness: .42 }),
+  steel: standard({ color: '#a9adb0', metalness: 1, roughness: .28 }),
+  brass: standard({ color: '#c1924a', metalness: 1, roughness: .3 }),
+  ink: standard({ color: '#2a2c2a', roughness: .7 }),
+  hot: standard({ color: '#e4481f', roughness: .45 }),
 };
 
-function solid(geometry: BufferGeometry, material: MeshStandardMaterial) {
+function solid(geometry: BufferGeometry, material: MeshStandardNodeMaterial) {
   const mesh = new Mesh(geometry, material);
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
@@ -68,7 +69,7 @@ function createMarks() {
 
 /**
  * What the crow stands on until the exploded view and the landscape: a turntable
- * that follows the crow, driven by a small gear on a base that stays put.
+ * that turns when the crow is dragged, driven by a small gear on a base that stays put.
  */
 export function createStand() {
   const group = new Group();
@@ -99,9 +100,8 @@ export function createStand() {
 
   return {
     group,
-    /** `turn` is the crow's own heading, so its feet stay planted. */
     update({ open, splat }: Pose, turn: number) {
-      group.position.y = TOP_Y - open * 9 - splat * 7;
+      group.position.y = STAND_TOP - open * 9 - splat * 7;
       group.visible = open < .6 && splat < .7;
       table.rotation.y = turn;
       pinion.rotation.y = PINION_PHASE - turn * RING.teeth / PINION.teeth;

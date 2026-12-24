@@ -1,8 +1,14 @@
-import type { PerspectiveCamera } from 'three';
+import type { PerspectiveCamera } from 'three/webgpu';
 import { NECK, type Crow } from '../crow/assembly';
 import { prefersReducedMotion } from '../dom';
 import { clamp, mix, vec } from '../math';
 import type { Pointer } from './pointer';
+
+export interface HeadPose {
+  roll: number;
+  yaw: number;
+  pitch: number;
+}
 
 /** A plane between the crow and the viewer, where the cursor is taken to be. */
 const CURSOR_PLANE_Z = 3.2;
@@ -11,15 +17,14 @@ const CURSOR_PLANE_Z = 3.2;
  * The crow looks at the cursor: a real aim, split between body and head.
  * The head takes most of the turn in quick stops, as a bird's does. The body follows slowly.
  */
-export function createGaze({ group, head }: Crow, camera: PerspectiveCamera, pointer: Pointer) {
-  let yaw = -.4, pitch = 0;
+export function createGaze({ group }: Crow, camera: PerspectiveCamera, pointer: Pointer) {
   let targetYaw = -.4, targetPitch = 0, targetRoll = 0;
   let targetSetAt = 0;
   const eyes = vec(0, 0), toCursor = vec(0, 0), direction = vec(0, 0);
-  head.rotation.order = 'YZX';
 
   const gaze = {
     bodyYaw: 0,
+    head: { roll: 0, yaw: -.4, pitch: 0 } as HeadPose,
     /** `heading` is where the body faces before looking. `snap` skips the easing. */
     update(time: number, heading: number, open: number, snap: boolean) {
       direction.set(pointer.aim.x, pointer.aim.y, .5).unproject(camera).sub(camera.position).normalize();
@@ -45,10 +50,10 @@ export function createGaze({ group, head }: Crow, camera: PerspectiveCamera, poi
         targetRoll = clamp(-nextYaw * .16 + sway, -.3, .3);
       }
 
-      yaw = mix(yaw, targetYaw, snap ? 1 : .2);
-      pitch = mix(pitch, targetPitch, snap ? 1 : .2);
       gaze.bodyYaw = mix(gaze.bodyYaw, clamp(wanted * .32, -.75, .35) * (1 - .85 * open), snap ? 1 : .05);
-      head.rotation.set(snap ? targetRoll : mix(head.rotation.x, targetRoll, .15), yaw, pitch);
+      gaze.head.roll = mix(gaze.head.roll, targetRoll, snap ? 1 : .15);
+      gaze.head.yaw = mix(gaze.head.yaw, targetYaw, snap ? 1 : .2);
+      gaze.head.pitch = mix(gaze.head.pitch, targetPitch, snap ? 1 : .2);
     },
   };
   return gaze;

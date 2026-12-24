@@ -66,12 +66,9 @@
 
     <section id="contact">
       <div>
-        <h2>Curious about something?</h2>
-        <p>Ask how the crow works, tell me what broke, or show me what you're building. One line is enough.</p>
-        <a href="mailto:dan@drevolan.com?subject=How%20does%20the%20crow%20work%3F">Ask about the crow</a>
-        <a href="mailto:dan@drevolan.com?subject=Something%20I%27m%20building">Tell me about your project</a>
-        <a href="mailto:dan@drevolan.com?subject=Hi%20Dan">Just say hi</a>
-        <p>Or write to dan@drevolan.com</p>
+        <h2>Questions?</h2>
+        <p>About the crow, the projects or anything else.</p>
+        <a href="mailto:dan@drevolan.com">dan@drevolan.com</a>
       </div>
     </section>
   </main>
@@ -101,7 +98,7 @@
 
   <!-- Inline and first, so it also catches a main module that fails to start. -->
   <script>
-    addEventListener('error', () => {
+    for (const type of ['error', 'unhandledrejection']) addEventListener(type, () => {
       const status = document.getElementById('fail');
       status.hidden = false;
       status.textContent = 'The 3D view could not start in this browser.';

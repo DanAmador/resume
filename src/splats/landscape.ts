@@ -1,4 +1,4 @@
-import type { Color, Vector3 } from 'three';
+import type { Color, Vector3 } from 'three/webgpu';
 import { clamp, mix, type Random, range, vec } from '../math';
 import { color, NO_PART, type Splat } from './cloud';
 
@@ -28,6 +28,10 @@ const groundY = (x: number, z: number) =>
 
 /** x of the path's middle. */
 const pathX = (z: number) => .95 + .75 * Math.sin(z * .75 + .5) - .18 * z;
+
+/** The waymarker's worn top, in the landscape's own space. The crow's feet follow it. */
+export const waymarkerTop = (x: number, z: number) =>
+  -1.25 + .16 * z - .05 * x + .012 * Math.sin(x * 7 + 1) * Math.cos(z * 8);
 
 /** The waymarker's yellow arrow, in tile coordinates from -1 to 1. */
 const isArrow = (x: number, y: number) => {
@@ -109,13 +113,17 @@ export function createLandscape(count: number, random: Random): Splat[] {
       const face = random() * (sideShare + topShare);
       let position: Vector3, normal: Vector3;
       if (face < topShare) {
-        position = vec((random() * 2 - 1) * halfWidth, top, (random() * 2 - 1) * halfDepth);
-        normal = vec(0, 1);
+        const x = (random() * 2 - 1) * halfWidth, z = (random() * 2 - 1) * halfDepth;
+        position = vec(x, waymarkerTop(x, z), z);
+        normal = vec(.05, 1, -.16);
       } else {
         const side = Math.floor(random() * 4);
         const across = random() * 2 - 1;
-        const y = mix(bottom, top, random());
         normal = sides[side];
+        const edge = side < 2
+          ? waymarkerTop(across * halfWidth, normal.z * halfDepth)
+          : waymarkerTop(normal.x * halfWidth, across * halfDepth);
+        const y = mix(bottom, edge, random());
         position = side < 2
           ? vec(across * halfWidth * flare(y), y, normal.z * halfDepth * flare(y))
           : vec(normal.x * halfWidth * flare(y), y, across * halfDepth * flare(y));

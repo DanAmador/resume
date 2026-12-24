@@ -1,6 +1,6 @@
 # drevolan.com
 
-Dan Amador's landing page: a mechanical crow that comes apart as you scroll. TypeScript and Three.js, built with Vite. The crow and the landscape are generated in code, so there are no model files.
+Dan Amador's landing page: a mechanical crow that comes apart as you scroll. TypeScript and Three.js (WebGPU with a WebGL 2 fallback, shaders in TSL), built with Vite. The crow and the landscape are generated in code, so there are no model files.
 
 ## Run it
 
@@ -35,7 +35,8 @@ The custom domain is set in the repo under Settings, Pages. Workflow deployments
 | `src/chapters.ts` | What the crow does in each chapter |
 | `src/crow/` | Generates the 272 parts |
 | `src/splats/` | Gaussian splat renderer, crow cloud, landscape |
-| `src/scene/` | Stage, pointer, gaze, part movement, graph edges, lens |
+| `src/screenOutput.ts` | Tone mapping and colour conversion, shared by all materials |
+| `src/scene/` | Stage, turntable, pointer, gaze, feet, moods, part movement, graph edges, lens |
 
 ## Licences
 

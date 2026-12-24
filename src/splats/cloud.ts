@@ -1,4 +1,4 @@
-import { Color, type ColorRepresentation, type Vector3 } from 'three';
+import { Color, type ColorRepresentation, type Vector3 } from 'three/webgpu';
 
 /** `part` for splats that stand still in the world instead of following a crow part. */
 export const NO_PART = -1;

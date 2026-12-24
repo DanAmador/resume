@@ -1,4 +1,4 @@
-import type { Vector3 } from 'three';
+import type { Vector3 } from 'three/webgpu';
 import { clamp, mix, range, vec } from '../math';
 import type { AddPart } from './assembly';
 import { torso } from './body';

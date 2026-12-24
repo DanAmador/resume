@@ -1,4 +1,4 @@
-import { CatmullRomCurve3, TorusGeometry, TubeGeometry } from 'three';
+import { CatmullRomCurve3, TorusGeometry, TubeGeometry } from 'three/webgpu';
 import { mix, range, vec } from '../math';
 import type { AddPart } from './assembly';
 import { ball, gear, loft, plate, rod, type Surface } from './geometry';

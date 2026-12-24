@@ -1,4 +1,4 @@
-import type { Vector3 } from 'three';
+import type { Vector3 } from 'three/webgpu';
 import type { Part } from '../crow/assembly';
 import type { PlateInfo } from '../crow/geometry';
 import { mix, type Random, vec } from '../math';

@@ -1,5 +1,6 @@
-import { BufferAttribute, BufferGeometry, LineBasicMaterial, LineSegments, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, LineBasicNodeMaterial, LineSegments, Vector3 } from 'three/webgpu';
 import type { Part } from '../crow/assembly';
+import { screenOutput } from '../screenOutput';
 
 /** Graph edges: each part joins its two nearest earlier parts in the assembled bird. */
 export function createEdges(parts: Part[]) {
@@ -13,7 +14,8 @@ export function createEdges(parts: Part[]) {
   const positions = new Float32Array(pairs.length * 6);
   const attribute = new BufferAttribute(positions, 3);
   const geometry = new BufferGeometry().setAttribute('position', attribute);
-  const material = new LineBasicMaterial({ color: '#131412', transparent: true, opacity: 0 });
+  const material = new LineBasicNodeMaterial({ color: '#131412', transparent: true, opacity: 0 });
+  material.outputNode = screenOutput;
   const lines = new LineSegments(geometry, material);
   lines.frustumCulled = false;
 

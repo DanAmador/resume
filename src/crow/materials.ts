@@ -1,14 +1,16 @@
-import { Color, DoubleSide, MeshPhysicalMaterial, type MeshPhysicalMaterialParameters } from 'three';
+import { bool, positionWorld, sin, smoothstep, uniform, vec3 } from 'three/tsl';
+import { Color, DoubleSide, type MeshPhysicalMaterialParameters, MeshPhysicalNodeMaterial } from 'three/webgpu';
+import { screenOutput } from '../screenOutput';
 
 const physical = (color: string, metalness: number, roughness: number, extra: MeshPhysicalMaterialParameters = {}) =>
-  new MeshPhysicalMaterial({ color, metalness, roughness, side: DoubleSide, ...extra });
+  new MeshPhysicalNodeMaterial({ color, metalness, roughness, side: DoubleSide, ...extra });
 
 const MATERIALS = {
   shell: physical('#101216', .55, .34, {
-    clearcoat: 1, clearcoatRoughness: .18, iridescence: .6, iridescenceIOR: 1.8, iridescenceThicknessRange: [345, 345],
+    clearcoat: 1, clearcoatRoughness: .18, iridescence: .6, iridescenceIOR: 1.8, iridescenceThicknessMaximum: 345,
   }),
   feather: physical('#14161c', .7, .36, {
-    clearcoat: .6, clearcoatRoughness: .25, iridescence: .9, iridescenceIOR: 1.9, iridescenceThicknessRange: [330, 330],
+    clearcoat: .6, clearcoatRoughness: .25, iridescence: .9, iridescenceIOR: 1.9, iridescenceThicknessMaximum: 330,
   }),
   beak: physical('#1b1c1e', .8, .28),
   steel: physical('#a9adb0', 1, .26),
@@ -26,32 +28,25 @@ export const isSkin = (name: MaterialName) => name === 'shell' || name === 'feat
 export const PAINTS = ['#e0263f', '#2f6fe0', '#f0b323', '#6fae2f'].map(c => new Color(c));
 
 /**
- * A world x position, shared by every crow material and the splat shader.
+ * A world x position, shared by every crow material and the splats.
  * Mesh to the left of it is cut away, and splats show there instead.
  */
-export const sweep = { value: -9 };
+export const sweep = uniform(-9);
+
+/** Distance to the right of the sweep, with a ragged edge. */
+const pastSweep = positionWorld.x.sub(sweep)
+  .sub(sin(positionWorld.y.mul(9).add(positionWorld.z.mul(7))).mul(.12))
+  .sub(sin(positionWorld.y.mul(23)).mul(.07));
+
+/** The cut edge glows. */
+const sweepGlow = vec3(1, .62, .2).mul(1.6).mul(smoothstep(0, .09, pastSweep).oneMinus());
 
 /** A separate copy per part, because each part fades to its own paint colour. */
-export function createMaterial(name: MaterialName): MeshPhysicalMaterial {
+export function createMaterial(name: MaterialName): MeshPhysicalNodeMaterial {
   const material = MATERIALS[name].clone();
-  material.onBeforeCompile = shader => {
-    shader.uniforms.uSweep = sweep;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>
-        varying vec3 vSweepPosition;`)
-      .replace('#include <project_vertex>', `#include <project_vertex>
-        vSweepPosition = (modelMatrix * vec4(transformed, 1.)).xyz;`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        varying vec3 vSweepPosition;
-        uniform float uSweep;`)
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-        float fromSweep = vSweepPosition.x - uSweep
-          - .12 * sin(vSweepPosition.y * 9. + vSweepPosition.z * 7.)
-          - .07 * sin(vSweepPosition.y * 23.);
-        if (fromSweep < 0.) discard;`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(1., .62, .2) * 1.6 * (1. - smoothstep(0., .09, fromSweep));`);
-  };
+  material.maskNode = pastSweep.greaterThanEqual(0);
+  material.maskShadowNode = bool(true); // the splats cast no shadow, so the cut-away mesh still does
+  material.emissiveNode = sweepGlow;
+  material.outputNode = screenOutput;
   return material;
 }

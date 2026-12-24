@@ -1,7 +1,7 @@
 import {
   BufferGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute,
   Path, Quaternion, Shape, SphereGeometry, type Vector3,
-} from 'three';
+} from 'three/webgpu';
 import { clamp, range, vec } from '../math';
 
 /** A surface: u and v run from 0 to 1. Must return a new vector on each call. */

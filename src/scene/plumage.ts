@@ -1,4 +1,4 @@
-import type { Ray } from 'three';
+import type { Ray } from 'three/webgpu';
 import type { Pose } from '../chapters';
 import type { Part } from '../crow/assembly';
 import { prefersReducedMotion } from '../dom';
@@ -12,11 +12,12 @@ export function createPlumage(parts: Part[]) {
   const ripple = { startedAt: -9, origin: vec(0, 0) };
   const position = vec(0, 0);
   let caw = 0; // 1 opens the beak
+  let fluff = 0;
 
   /** How far the cursor or the ripple wants to raise a plate. */
   function targetLift(part: Part, rippleAge: number, hoverRay: Ray | null): number {
     const rippling = rippleAge < RIPPLE_SECONDS;
-    if (!part.isSkin || prefersReducedMotion || !(hoverRay || rippling)) return 0;
+    if (!part.lifts || prefersReducedMotion || !(hoverRay || rippling)) return 0;
     part.mesh.getWorldPosition(position);
     const hover = hoverRay ? Math.exp(-hoverRay.distanceSqToPoint(position) / .11) : 0;
     if (!rippling) return hover;
@@ -32,13 +33,23 @@ export function createPlumage(parts: Part[]) {
       caw = 1;
     },
 
+    /** Raises every feather by at least this much for the next frame. */
+    fluff(amount: number) {
+      fluff = amount;
+    },
+
+    /** Holds the beak open by at least this much, from 0 to 1. */
+    gape(amount: number) {
+      caw = Math.max(caw, amount);
+    },
+
     /** Needs up-to-date world matrices. `hoverRay` is null when nothing hovers. */
     update(time: number, { open, graph, paint }: Pose, hoverRay: Ray | null) {
       caw *= .93;
       const rippleAge = time - ripple.startedAt;
       const idle = prefersReducedMotion ? 0 : 1;
       parts.forEach((part, i) => {
-        const lift = targetLift(part, rippleAge, hoverRay);
+        const lift = Math.max(targetLift(part, rippleAge, hoverRay), part.fluffs ? fluff : 0);
         part.lift = mix(part.lift, lift, lift > part.lift ? .3 : .07);
 
         const away = ease(clamp((open - part.delay * .7) / (1 - part.delay * .7)));

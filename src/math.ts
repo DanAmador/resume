@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Vector3 } from 'three/webgpu';
 
 export const vec = (x: number, y: number, z = 0) => new Vector3(x, y, z);
 export const clamp = (x: number, min = 0, max = 1) => Math.min(max, Math.max(min, x));

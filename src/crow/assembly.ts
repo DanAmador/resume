@@ -1,4 +1,4 @@
-import { type BufferGeometry, type Color, Group, Mesh, type MeshPhysicalMaterial, type Vector3 } from 'three';
+import { type BufferGeometry, type Color, Group, Mesh, type MeshPhysicalNodeMaterial, type Vector3 } from 'three/webgpu';
 import { type Random, vec } from '../math';
 import { createMaterial, isSkin, type MaterialName, PAINTS } from './materials';
 
@@ -7,11 +7,21 @@ export const NECK = vec(.95, 1.62);
 /** Render layer for the mechanism, so the x-ray lens can tint it separately. */
 export const INSIDES_LAYER = 1;
 
+/** A joint. Parts attached to it move with its group, which starts at `rest` in crow space. */
+export interface Bone {
+  group: Group;
+  rest: Vector3;
+}
+
 export interface Part {
-  mesh: Mesh<BufferGeometry, MeshPhysicalMaterial>;
+  mesh: Mesh<BufferGeometry, MeshPhysicalNodeMaterial>;
   isSkin: boolean;
+  /** Can be raised by the cursor or a ripple. */
+  lifts: boolean;
+  /** Is raised when the crow fluffs up. */
+  fluffs: boolean;
   isJaw: boolean;
-  /** Resting position inside its parent (the crow or the head). */
+  /** Resting position inside its parent (the crow or a bone). */
   home: Vector3;
   /** Resting position in crow space. */
   center: Vector3;
@@ -31,28 +41,59 @@ export interface Part {
 }
 
 export interface PartOptions {
-  onHead?: boolean;
+  bone?: Bone;
+  /** Skin that never lifts off, like the toes. */
+  fixed?: boolean;
   isJaw?: boolean;
   delay?: number;
 }
 
 export type AddPart = (geometry: BufferGeometry, material: MaterialName, explode: Vector3, options?: PartOptions) => void;
 
+export interface Leg {
+  /** Where the joints are at rest. */
+  hip: Vector3;
+  knee: Vector3;
+  ankle: Vector3;
+  foot: Vector3;
+  /** Each bone starts at one joint and ends at the next. The last one carries the toes. */
+  thighBone: Bone;
+  shinBone: Bone;
+  shankBone: Bone;
+  footBone: Bone;
+}
+
 export interface Crow {
   group: Group;
   head: Group;
+  /** Unrotated they cover the eyes. Half a turn about x tucks them behind. */
+  eyelids: Group[];
+  legs: Leg[];
   parts: Part[];
 }
 
-export function createAssembly(random: Random): Crow & { add: AddPart } {
+export interface Assembly {
+  group: Group;
+  parts: Part[];
+  add: AddPart;
+  /** `rest` is in crow space, also when the bone hangs off another one. */
+  addBone: (rest: Vector3, parent?: Bone) => Bone;
+}
+
+export function createAssembly(random: Random): Assembly {
   const group = new Group();
-  const head = new Group();
-  head.position.copy(NECK);
-  group.add(head);
   const parts: Part[] = [];
 
+  const addBone = (rest: Vector3, parent?: Bone): Bone => {
+    const bone = new Group();
+    bone.position.copy(rest);
+    if (parent) bone.position.sub(parent.rest);
+    (parent?.group ?? group).add(bone);
+    return { group: bone, rest };
+  };
+
   /** Geometry arrives in crow space and is re-centred, so the part can shrink and spin about itself. */
-  const add: AddPart = (geometry, materialName, explode, { onHead = false, isJaw = false, delay = 0 } = {}) => {
+  const add: AddPart = (geometry, materialName, explode, { bone, fixed = false, isJaw = false, delay = 0 } = {}) => {
     geometry.computeBoundingBox();
     const center = geometry.boundingBox!.getCenter(vec(0, 0));
     geometry.translate(-center.x, -center.y, -center.z);
@@ -64,13 +105,15 @@ export function createAssembly(random: Random): Crow & { add: AddPart } {
     if (!skin) mesh.layers.set(INSIDES_LAYER);
 
     const home = center.clone();
-    if (onHead) home.sub(NECK);
+    if (bone) home.sub(bone.rest);
     mesh.position.copy(home);
-    (onHead ? head : group).add(mesh);
+    (bone?.group ?? group).add(mesh);
 
     parts.push({
       mesh,
       isSkin: skin,
+      lifts: skin && !fixed,
+      fluffs: skin && !fixed && materialName !== 'beak',
       isJaw,
       home,
       center,
@@ -87,5 +130,5 @@ export function createAssembly(random: Random): Crow & { add: AddPart } {
     });
   };
 
-  return { group, head, parts, add };
+  return { group, parts, add, addBone };
 }

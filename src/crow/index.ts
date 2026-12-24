@@ -8,11 +8,12 @@ import { addWings } from './wings';
 
 /** Builds the whole crow in code: there is no model file. */
 export function createCrow(random: Random): Crow {
-  const { add, ...crow } = createAssembly(random);
+  const assembly = createAssembly(random);
+  const { group, parts, add } = assembly;
   addBody(add);
   addWings(add);
   addTail(add);
-  addHead(add);
-  addLegs(add);
-  return crow;
+  const { bone: head, eyelids } = addHead(assembly);
+  const legs = addLegs(assembly);
+  return { group, head: head.group, eyelids: eyelids.map(lid => lid.group), legs, parts };
 }

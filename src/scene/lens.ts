@@ -1,33 +1,43 @@
+import { Fn, normalView, positionGeometry, screenCoordinate, screenUV, texture, uniform, vec4 } from 'three/tsl';
 import {
-  AdditiveBlending, Color, DoubleSide, type Material, Mesh, MeshBasicMaterial, MeshNormalMaterial, type Object3D,
-  type PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, Vector2, type WebGLRenderer, WebGLRenderTarget,
-} from 'three';
+  AdditiveBlending, Color, DoubleSide, HalfFloatType, type Material, Mesh, MeshBasicNodeMaterial,
+  NodeMaterial, type Object3D, type PerspectiveCamera, PlaneGeometry, RenderTarget, type Scene, Vector2,
+  type WebGPURenderer,
+} from 'three/webgpu';
 import { INSIDES_LAYER } from '../crow/assembly';
 import { sweep } from '../crow/materials';
 import { byId, viewWidth } from '../dom';
 import { clamp } from '../math';
+import { toSRGB } from '../screenOutput';
 import type { Splats } from '../splats';
 import { isNarrow } from './stage';
 
 export type LensMode = 'xray' | 'wire' | 'normal' | 'splat';
 
 interface View {
-  /** Replaces every material in the scene. */
+  /** Stands in for the material of every mesh, or null to leave them alone. */
   material: Material | null;
   background: Color;
 }
 
-const xray = (color: string, opacity: number) => new MeshBasicMaterial({
+const xray = (color: string, opacity: number) => new MeshBasicNodeMaterial({
   color, opacity, transparent: true, blending: AdditiveBlending, depthWrite: false, depthTest: false, side: DoubleSide,
 });
+
+/** View-space normals written as they are, for a paler look than MeshNormalMaterial's. */
+function normals() {
+  const material = new MeshBasicNodeMaterial({ side: DoubleSide });
+  material.colorNode = normalView.mul(.5).add(.5);
+  return material;
+}
 
 const VIEWS: Record<LensMode, View> = {
   xray: { material: xray('#7fc4ff', .045), background: new Color('#0b1720') },
   wire: {
-    material: new MeshBasicMaterial({ color: '#131412', wireframe: true, transparent: true, opacity: .22 }),
+    material: new MeshBasicNodeMaterial({ color: '#131412', wireframe: true, transparent: true, opacity: .32 }),
     background: new Color('#f2f2ee'),
   },
-  normal: { material: new MeshNormalMaterial({ side: DoubleSide }), background: new Color('#8080ff') },
+  normal: { material: normals(), background: new Color('#8080ff') },
   splat: { material: null, background: new Color('#e9e9e4') },
 };
 const XRAY_INSIDES = xray('#ffd9a0', .13);
@@ -42,55 +52,47 @@ const ARROW_STEPS: Record<string, [number, number]> = {
   ArrowDown: [0, 24],
 };
 
-/** Shows the lens's own render through a circle. */
-function createPorthole(target: WebGLRenderTarget) {
-  const uniforms = {
-    image: { value: target.texture },
-    center: { value: new Vector2() },
-    radius: { value: 1 },
-  };
-  const quad = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
-    uniforms,
-    depthTest: false,
-    transparent: true,
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = vec4(position.xy, 0., 1.);
-      }`,
-    fragmentShader: `
-      uniform sampler2D image;
-      uniform vec2 center;
-      uniform float radius;
-      varying vec2 vUv;
-      void main() {
-        if (distance(gl_FragCoord.xy, center) > radius) discard;
-        gl_FragColor = vec4(texture2D(image, vUv).rgb, 1.);
-        #include <colorspace_fragment>
-      }`,
-  }));
-  quad.frustumCulled = false;
-  return { scene: new Scene().add(quad), uniforms };
+/** A full-screen quad, last in the main render, that shows the lens's own render through a circle. */
+function createPorthole(target: RenderTarget) {
+  const center = uniform(new Vector2());
+  const radius = uniform(1);
+  const material = new NodeMaterial();
+  material.vertexNode = vec4(positionGeometry.xy, 0, 1);
+  material.fragmentNode = Fn(() => {
+    screenCoordinate.xy.distance(center).greaterThan(radius).discard();
+    return vec4(toSRGB(texture(target.texture, screenUV).rgb), 1);
+  })();
+  material.transparent = true;
+  material.depthTest = false;
+  material.depthWrite = false;
+  const mesh = new Mesh(new PlaneGeometry(2, 2), material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 10;
+  return { mesh, center, radius };
 }
 
 interface LensOptions {
-  renderer: WebGLRenderer;
+  renderer: WebGPURenderer;
   scene: Scene;
   camera: PerspectiveCamera;
   crow: Object3D;
   stand: Object3D;
-  edges: Object3D;
+  /** Things the lens leaves out. */
+  hidden: Object3D[];
   splats: Splats;
 }
 
 /** A round lens that draws the scene a second time in another way. */
-export function createLens({ renderer, scene, camera, crow, stand, edges, splats }: LensOptions) {
+export function createLens({ renderer, scene, camera, crow, stand, hidden, splats }: LensOptions) {
   const element = byId('lens');
   const ring = element.querySelector<HTMLButtonElement>('.ring')!;
   const modeButtons = element.querySelectorAll<HTMLButtonElement>('[data-mode]');
-  const target = new WebGLRenderTarget(4, 4, { samples: 4 });
+  const target = new RenderTarget(4, 4, { samples: 4, type: HalfFloatType });
   const porthole = createPorthole(target);
+  scene.add(porthole.mesh);
+
+  const meshes: Mesh[] = [];
+  for (const root of [crow, stand]) root.traverse(o => { if (o instanceof Mesh) meshes.push(o); });
 
   let mode: LensMode = 'xray';
   let x = 0, y = 0;
@@ -130,46 +132,44 @@ export function createLens({ renderer, scene, camera, crow, stand, edges, splats
   });
   for (const b of modeButtons) b.addEventListener('click', () => setMode(b.dataset.mode as LensMode));
 
+  // scene.overrideMaterial won't do: it takes `transparent` from the material it replaces
+  function renderWith(material: Material) {
+    const originals = meshes.map(m => m.material);
+    for (const m of meshes) m.material = material;
+    renderer.setTransparentSort((a, b) => a.z! - b.z!); // nearest first, so near wires hide far ones
+    renderer.render(scene, camera);
+    renderer.setTransparentSort(null);
+    meshes.forEach((m, i) => { m.material = originals[i]; });
+  }
+
   /** Draws the scene into `target` in the current mode. */
   function renderView() {
     const { material, background } = VIEWS[mode];
-    scene.overrideMaterial = material;
     scene.background = background;
     renderer.setRenderTarget(target);
 
     if (mode === 'xray') { // shell first, then the insides over it in a warmer tint
       camera.layers.set(0);
-      renderer.render(scene, camera);
+      renderWith(material!);
       camera.layers.set(INSIDES_LAYER);
-      scene.overrideMaterial = XRAY_INSIDES;
       scene.background = null;
       renderer.autoClear = false;
-      renderer.render(scene, camera);
+      renderWith(XRAY_INSIDES);
       renderer.autoClear = true;
       camera.layers.set(0);
       camera.layers.enable(INSIDES_LAYER);
-    } else if (mode === 'splat') {
+    } else if (material) {
+      renderWith(material);
+    } else {
       const mainSweep = sweep.value;
       sweep.value = 99; // the whole crow, however far the page has got
       splats.uniforms.raw.value = 1;
       renderer.render(scene, camera);
       splats.uniforms.raw.value = 0;
       sweep.value = mainSweep;
-    } else {
-      renderer.render(scene, camera);
     }
 
     renderer.setRenderTarget(null);
-    scene.overrideMaterial = null;
-  }
-
-  function renderPorthole() {
-    const ratio = renderer.getPixelRatio();
-    porthole.uniforms.center.value.set(x * ratio, (innerHeight - y) * ratio);
-    porthole.uniforms.radius.value = ring.offsetWidth / 2 * ratio - 1;
-    renderer.autoClear = false;
-    renderer.render(porthole.scene, camera);
-    renderer.autoClear = true;
   }
 
   return {
@@ -184,21 +184,20 @@ export function createLens({ renderer, scene, camera, crow, stand, edges, splats
       else place(viewWidth() * .765, innerHeight * .42);
     },
 
-    /** Call after the main render. Leaves the scene as it found it. */
+    /** Call before the main render, which shows the result. Leaves the scene's objects as it found them. */
     render() {
-      const objects = [crow, stand, edges, splats.mesh];
+      const objects = [crow, stand, splats.mesh, porthole.mesh, ...hidden];
       const visibility = objects.map(o => o.visible);
       crow.visible = mode !== 'splat';
       stand.visible = stand.visible && mode !== 'xray' && mode !== 'splat';
-      edges.visible = false;
+      for (const o of [porthole.mesh, ...hidden]) o.visible = false;
       splats.mesh.visible = mode === 'splat';
-      renderer.shadowMap.autoUpdate = false;
-
       renderView();
-
-      renderer.shadowMap.autoUpdate = true;
       objects.forEach((o, i) => { o.visible = visibility[i]; });
-      renderPorthole();
+
+      const ratio = renderer.getPixelRatio();
+      porthole.center.value.set(x * ratio, y * ratio);
+      porthole.radius.value = ring.offsetWidth / 2 * ratio - 1;
     },
   };
 }

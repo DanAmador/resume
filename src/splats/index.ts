@@ -1,15 +1,13 @@
 import {
-  DataTexture, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, FloatType, InstancedBufferAttribute,
-  InstancedBufferGeometry, Mesh, type PerspectiveCamera, RGBAFormat, ShaderMaterial,
-} from 'three';
+  DataTexture, DynamicDrawUsage, Float32BufferAttribute, FloatType, InstancedBufferAttribute,
+  InstancedBufferGeometry, Mesh, type PerspectiveCamera, RGBAFormat,
+} from 'three/webgpu';
 import type { Crow, Part } from '../crow/assembly';
-import { sweep } from '../crow/materials';
 import type { Random } from '../math';
 import type { Splat } from './cloud';
 import { createLandscape } from './landscape';
+import { createSplatMaterial, splatUniforms } from './material';
 import { sampleCrow } from './sampleCrow';
-import fragmentShader from './splat.frag.glsl?raw';
-import vertexShader from './splat.vert.glsl?raw';
 
 const DATA_WIDTH = 1024;
 const FLOATS_PER_SPLAT = 16;
@@ -22,7 +20,7 @@ function floatTexture(data: Float32Array<ArrayBuffer>, width: number, height: nu
   return texture;
 }
 
-/** The part of each splat that never changes. splat.vert.glsl reads this layout. */
+/** The part of each splat that never changes. material.ts reads this layout. */
 function packSplats(splats: Splat[]): DataTexture {
   const height = Math.ceil(splats.length * 4 / DATA_WIDTH);
   const data = new Float32Array(DATA_WIDTH * height * 4);
@@ -98,22 +96,7 @@ export function createSplats(crow: Crow, random: Random, budget: { crow: number;
   const orderAttribute = new InstancedBufferAttribute(order, 1).setUsage(DynamicDrawUsage);
   geometry.setAttribute('splatIndex', orderAttribute);
 
-  const uniforms = {
-    splatData: { value: packSplats(splats) },
-    partData: { value: partTexture },
-    sweep,
-    /** 0 to 1: how much of the landscape has gathered. */
-    land: { value: 0 },
-    /** The landscape's rotation about the waymarker, in radians. */
-    landTurn: { value: 0 },
-    /** 1 draws solid discs instead of soft Gaussians. */
-    raw: { value: 0 },
-    time: { value: 0 },
-  };
-  const mesh = new Mesh(geometry, new ShaderMaterial({
-    uniforms, vertexShader, fragmentShader, defines: { DATA_WIDTH },
-    transparent: true, depthWrite: false, side: DoubleSide,
-  }));
+  const mesh = new Mesh(geometry, createSplatMaterial(packSplats(splats), partTexture));
   mesh.frustumCulled = false;
   mesh.renderOrder = 5;
   mesh.visible = false;
@@ -122,7 +105,7 @@ export function createSplats(crow: Crow, random: Random, budget: { crow: number;
 
   return {
     mesh,
-    uniforms,
+    uniforms: splatUniforms,
     /** Call after the crow and camera have moved. `paint` is 0 to 1. */
     update(camera: PerspectiveCamera, paint: number, withLandscape: boolean) {
       parts.forEach(({ mesh: { matrixWorld, material }, isSkin }, i) => {
@@ -133,7 +116,7 @@ export function createSplats(crow: Crow, random: Random, budget: { crow: number;
       partTexture.needsUpdate = true;
 
       const count = withLandscape ? splats.length : crowSplats.length;
-      sortByDepth(camera, count, uniforms.landTurn.value);
+      sortByDepth(camera, count, splatUniforms.landTurn.value);
       orderAttribute.needsUpdate = true;
       geometry.instanceCount = count;
     },
