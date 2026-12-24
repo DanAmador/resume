@@ -161,7 +161,7 @@ section:last-child { min-height: 100vh; }
 
 /* ---------- phones: keep in step with NARROW_WIDTH in src/scene/stage.ts ---------- */
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (orientation: portrait) {
   section > div,
   section:first-child > div {
     width: 100%;

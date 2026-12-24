@@ -9,9 +9,9 @@ import { screenColor } from '../screenOutput';
 
 export const BACKGROUND = screenColor('#cbccc7');
 
-/** Phone layout. Keep in step with the media query in style.css. */
+/** Phone layout, also for portrait tablets. Keep in step with the media query in style.css. */
 const NARROW_WIDTH = 760;
-export const isNarrow = () => innerWidth <= NARROW_WIDTH;
+export const isNarrow = () => innerWidth <= NARROW_WIDTH || innerHeight > innerWidth;
 
 /** WebGPU where the browser has it, otherwise WebGL 2. */
 export async function createRenderer(canvas: HTMLCanvasElement, forceWebGL: boolean): Promise<WebGPURenderer> {
@@ -71,7 +71,7 @@ export function poseCamera(camera: PerspectiveCamera, { open, splat, alien, gloo
   const width = viewWidth();
   const narrow = isNarrow();
   const near = narrow ? 19 * Math.max(1, .5 / camera.aspect) : 12.2 * Math.max(1, 1.35 / camera.aspect);
-  const far = narrow ? 27 : 17;
+  const far = narrow ? 27 * Math.max(1, .58 / camera.aspect) : 17 * Math.max(1, 1.5 / camera.aspect);
   const distance = mix(near, far, Math.max(open, splat * (narrow ? .7 : .9), alien * (narrow ? 1.2 : 1.05)));
   camera.position.set(0, 1 + open * .6 + splat * 2.6 + alien * 8, distance * (1 + alien * .03 + gloom * .13));
   camera.lookAt(0, .42 - splat * .95 - alien * .85 + gloom * .2, 0);
