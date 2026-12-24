@@ -52,9 +52,23 @@ button {
   cursor: pointer;
 }
 
+/* the colours in workbench.ts */
+.key {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.key.joint { background: #00b4ff; }
+
 #piece {
   margin: 18px 0 0;
   white-space: pre-line;
+}
+
+#piece.picked::first-line {
+  font-weight: 700;
+  color: #b93a10; /* the piece's orange, dark enough to read */
 }
 
 #stage {

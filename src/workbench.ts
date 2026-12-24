@@ -71,6 +71,9 @@ byId('hop').addEventListener('click', hop.go);
 /* ---------- one frame ---------- */
 
 const GROUND = -1.24;
+/** The clicked piece with its path, and the joints. The key in workbench.css has the same colours. */
+const PIECE_COLOR = '#ff5a1f';
+const JOINT_COLOR = '#00b4ff';
 const hues = new Map(Object.entries(PLACES).map(([name, { color }]) => [name, new Color(color)]));
 
 function frame(milliseconds: number) {
@@ -96,7 +99,7 @@ function frame(milliseconds: number) {
   // 3. Move each piece away from its home, or into its dot.
   plumage.update(time, { ...now, gloom: 0, turn: 0 }, null, graph.layout);
   if (input('groups').checked) for (const part of crow.parts) part.color.copy(hues.get(part.community)!);
-  if (picked) picked.color.set('#ff5a1f');
+  if (picked) picked.color.set(PIECE_COLOR);
 
   // 4. Work out where that puts everything, and send one table with all pieces to the graphics card.
   scene.updateMatrixWorld();
@@ -168,12 +171,12 @@ const joints: { name: string; bone: Object3D; from: Object3D }[] = [
   ]),
 ];
 const drawnJoints = joints.map(joint => {
-  const ball = new Mesh(new SphereGeometry(.05, 16, 12), overlay('#e4481f'));
+  const ball = new Mesh(new SphereGeometry(.05, 16, 12), overlay(JOINT_COLOR));
   ball.renderOrder = 11;
   helpers.add(ball);
-  return { ...joint, ball, stick: createStick('#e4481f', .014) };
+  return { ...joint, ball, stick: createStick(JOINT_COLOR, .014) };
 });
-const flight = createStick('#ff5a1f', .012);
+const flight = createStick(PIECE_COLOR, .012);
 
 /** The middle of the body, where the neck and hips are taken to start. */
 const ROOT = vec(0, .6);
@@ -227,10 +230,12 @@ canvas.addEventListener('pointerup', ({ offsetX: x, offsetY: y }) => {
   if (Math.hypot(x - pressed.x, y - pressed.y) > 6) return; // that was a drag
   picked = pieceAt(x, y);
   byId('piece').textContent = picked ? describe(picked) : hint;
+  byId('piece').classList.toggle('picked', !!picked);
 });
 form.addEventListener('reset', () => {
   picked = null;
   byId('piece').textContent = hint;
+  byId('piece').classList.remove('picked');
 });
 
 /* ---------- size, and go ---------- */
