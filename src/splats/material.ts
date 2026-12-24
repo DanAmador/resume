@@ -6,14 +6,15 @@ import {
 import { type DataTexture, DoubleSide, type Node, NodeMaterial } from 'three/webgpu';
 import { sweep } from '../crow/materials';
 import { pieceTexel } from '../crow/partTable';
-import { isSmallScreen } from '../dom';
 import { toSRGB } from '../screenOutput';
 
 type Float = Node<'float'>;
 type Vec3 = Node<'vec3'>;
 
 /** How far each quad reaches, in standard deviations of its Gaussian. */
-const QUAD_REACH = isSmallScreen ? 2.15 : 2.6; // a third fewer pixels to blend on a phone
+const QUAD_REACH = 2.05;
+/** What the Gaussian has fallen to there. Taking it off lets the quad end softly that early. */
+const CUT = Math.exp(-(QUAD_REACH ** 2) / 2);
 
 export const splatUniforms = {
   /** 0 to 1: how much of the landscape has gathered. */
@@ -118,7 +119,7 @@ export function createSplatMaterial(splatData: DataTexture): NodeMaterial {
 
     const corner = positionGeometry.xy.mul(QUAD_REACH);
     vCorner.assign(corner);
-    vColor.assign(color);
+    vColor.assign(toSRGB(color)); // here, because there are far fewer corners than pixels
 
     position.addAssign(tangent.mul(corner.x).mul(tangentSize.w).mul(scale));
     position.addAssign(normalize(cross(normal, tangent)).mul(corner.y).mul(normalSize.w).mul(scale).mul(stretch));
@@ -129,9 +130,7 @@ export function createSplatMaterial(splatData: DataTexture): NodeMaterial {
 
   const fragment = Fn(() => {
     const r = dot(vec2(vCorner), vCorner);
-    const gaussian = exp(r.mul(-.5)).mul(.96);
-    gaussian.lessThan(.035).discard();
-    return vec4(toSRGB(vColor), gaussian);
+    return vec4(vColor, exp(r.mul(-.5)).sub(CUT).mul(.97 / (1 - CUT)).max(0));
   });
 
   const material = new NodeMaterial();

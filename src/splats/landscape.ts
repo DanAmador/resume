@@ -1,6 +1,7 @@
 import type { Color, Vector3 } from 'three/webgpu';
 import { clamp, mix, type Random, range, vec } from '../math';
 import { color, NO_PART, type Splat } from './cloud';
+import { SIDES } from './depthSort';
 
 // A stand-in for a real Camino capture: a waymarker on a dirt track.
 // To use a capture, replace createLandscape() with a loader that returns the same splats.
@@ -51,7 +52,7 @@ export function createLandscape(count: number, random: Random): Splat[] {
     const normal = facing.clone().normalize();
     const direction = along ?? (Math.abs(normal.y) > .9 ? vec(1, 0) : vec(0, 1));
     const tangent = direction.clone().addScaledVector(normal, -direction.dot(normal)).normalize();
-    splats.push({ position, normal, tangent, sizeU, sizeV, color: tint, part: NO_PART, random: random() });
+    splats.push({ position, normal, tangent, sizeU, sizeV, color: tint, part: NO_PART, sides: SIDES.open, random: random() });
   };
   const jitter = (value: string, amount = .12) => color(value).multiplyScalar(1 + (random() - .5) * 2 * amount);
   const pick = <T>(items: T[]) => items[Math.floor(random() * items.length)];

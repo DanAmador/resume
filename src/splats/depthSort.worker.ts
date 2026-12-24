@@ -4,7 +4,7 @@ let sort: ReturnType<typeof createDepthSorter> | null = null;
 
 // the first message is the data, the rest are jobs; the arrays go back and forth without copying
 self.onmessage = ({ data }: MessageEvent<SortData | SortJob>) => {
-  if ('x' in data) {
+  if ('positions' in data) {
     sort = createDepthSorter(data);
     return;
   }

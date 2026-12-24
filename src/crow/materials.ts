@@ -62,6 +62,7 @@ function createOtherworld() {
 const color = varying(pieceTexel(4, pieceRow).rgb);
 const shine = varying(pieceTexel(5, pieceRow));
 const ink = varying(pieceTexel(6, pieceRow));
+const marks = varying(pieceTexel(7, pieceRow));
 const onSkin = ink.w.sub(KIND.skin).abs().lessThan(.5);
 
 /** The skin burns away to the other side in patches. */
@@ -102,7 +103,7 @@ export function crowMaterial(look: Look): NodeMaterial {
   if (known) return known;
   if (look === 'ink') {
     const flat = new MeshBasicNodeMaterial({ side: DoubleSide });
-    flat.outputNode = inkOutput(vec4(toSRGB(sketch.add(sweepGlow)), 1), ink);
+    flat.outputNode = inkOutput(vec4(toSRGB(sketch.add(sweepGlow)), 1), ink, marks);
     flat.maskNode = cutAway;
     looks.set(look, forPieces(flat));
     return flat;

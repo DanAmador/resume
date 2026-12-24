@@ -1,12 +1,12 @@
 import {
-  attribute, distance, dot, Fn, fract, If, Loop, max, mix, normalize, normalGeometry, normalWorld, positionLocal,
+  attribute, distance, dot, Fn, fract, If, int, max, mix, normalize, normalGeometry, normalWorld, positionLocal,
   cameraPosition, positionWorld, screenCoordinate, select, sin, smoothstep, uniform, uniformArray, vec2, vec3, vec4,
 } from 'three/tsl';
 import {
   BackSide, type BufferGeometry, Color, Float32BufferAttribute, Mesh, MeshBasicNodeMaterial, type Node, Vector4,
 } from 'three/webgpu';
 import { range } from '../math';
-import { pixelRatio, screenOutput, toSRGB } from '../screenOutput';
+import { pixelRatio, toSRGB } from '../screenOutput';
 import { KIND } from './surfaces';
 
 // The look of Mis-Wired: a black and white world with ink outlines, which gets covered in flat paint.
@@ -23,9 +23,6 @@ export const SPLATTERS = 24;
 const splatters = range(SPLATTERS).map(() => new Vector4());
 const splatterNodes = uniformArray(splatters, 'vec4');
 const paintNodes = uniformArray(PAINTS, 'color');
-
-/** How many of them are in use. */
-export const splattersUsed = uniform(0, 'int');
 
 /** -1 to 1, smooth and uneven. Much cheaper than real noise, and enough for the edge of a splash. */
 const uneven = (p: Node<'vec3'>) => sin(p.x.add(sin(p.y.mul(1.3).add(p.z)).mul(1.7)))
@@ -56,8 +53,8 @@ function tones({ x: shade, y: middle, z: light }: Node<'vec4'>) {
   return { grey: mix(mix(vec3(shade), vec3(middle), lit), vec3(light), bright), lit, bright };
 }
 
-/** `outputNode` for the crow once it is inked. `ink` is column 6 of partTable.ts. */
-export const inkOutput = (base: Node<'vec4'>, ink: Node<'vec4'>) => Fn(() => {
+/** `outputNode` for the crow once it is inked. `ink` and `marks` are columns 6 and 7 of partTable.ts. */
+export const inkOutput = (base: Node<'vec4'>, ink: Node<'vec4'>, marks: Node<'vec4'>) => Fn(() => {
   const result = vec4(base).toVar();
   If(inked.greaterThan(.001), () => {
     const { grey, lit, bright } = tones(ink);
@@ -67,12 +64,14 @@ export const inkOutput = (base: Node<'vec4'>, ink: Node<'vec4'>) => Fn(() => {
     If(is(KIND.yellow), () => { color.assign(shaded(vec3(PAINTS[2].r, PAINTS[2].g, PAINTS[2].b))); });
     If(is(KIND.red), () => { color.assign(shaded(vec3(PAINTS[0].r, PAINTS[0].g, PAINTS[0].b))); });
     If(is(KIND.eye), () => { color.assign(select(normalGeometry.z.abs().greaterThan(.8), vec3(.005), color)); }); // a pupil
-    If(is(KIND.skin), () => {
+    // only a skin piece has marks, and they are packed, so most pixels stop at the first one
+    If(marks.x.greaterThan(.5), () => {
       const rest = attribute<'vec3'>('rest', 'vec3');
       const ragged = uneven(rest.mul(11)).mul(.075).add(uneven(rest.mul(27)).mul(.035)).toVar();
-      Loop(splattersUsed, ({ i }) => {
-        const splatter = splatterNodes.element(i) as unknown as Node<'vec4'>;
-        const inside = splatter.w.sub(distance(rest, splatter.xyz)).add(ragged.mul(smoothstep(0, .2, splatter.w)));
+      for (const mark of [marks.x, marks.y, marks.z, marks.w]) If(mark.greaterThan(.5), () => {
+        const i = int(mark.sub(.5)).toVar();
+        const splatter = vec4(splatterNodes.element(i) as unknown as Node<'vec4'>).toVar();
+        const inside = splatter.w.sub(distance(rest, splatter.xyz)).add(ragged.mul(smoothstep(0, .2, splatter.w))).toVar();
         If(inside.greaterThan(-.02).and(splatter.w.greaterThan(0)), () => {
           const cover = dotted(smoothstep(-.02, .13, inside)).mul(smoothstep(0, .02, splatter.w));
           color.assign(mix(color, shaded(paintNodes.element(i.mod(PAINTS.length)) as unknown as Node<'vec3'>), cover));
@@ -84,18 +83,15 @@ export const inkOutput = (base: Node<'vec4'>, ink: Node<'vec4'>) => Fn(() => {
   return result;
 })();
 
-/** For things around the crow: their own light, turned into three greys. */
-export const greyOutput = (() => {
-  const light = dot(screenOutput.rgb, vec3(.3, .59, .11));
-  const grey = mix(mix(.07, .5, dotted(smoothstep(.12, .4, light))), .93, dotted(smoothstep(.5, .75, light)));
-  return withInk(screenOutput, vec4(vec3(grey), screenOutput.a));
-})();
+/** For things around the crow: flat tones by which way they face. No lighting, which ink would only throw away. */
+const facing = dotted(smoothstep(.7, .88, dot(normalWorld, LIGHT).mul(.5).add(.5)));
+export const flatInk = (shade: number, light: number) => vec4(vec3(mix(shade, light, facing)), 1);
 
 /** The same, with paint spilled on it around the middle. */
-export const spilledOutput = (() => {
+export const spilledInk = (shade: number, light: number) => {
   const place = positionLocal.xz;
   const ragged = uneven(vec3(place.mul(8), 3)).mul(.07);
-  let color: Node<'vec3'> = greyOutput.rgb;
+  let color: Node<'vec3'> = flatInk(shade, light).rgb;
   const spills: [number, number, number, number][] = [
     [.55, .5, .42, 1], [-.5, .55, .36, 0], [.7, -.45, .34, 3], [-.65, -.4, .4, 2], [.05, .95, .24, 2], [-.95, .1, .22, 1], [1, .1, .2, 0],
   ];
@@ -103,10 +99,10 @@ export const spilledOutput = (() => {
     const { r, g, b } = PAINTS[paint];
     const inside = inked.mul(radius).sub(distance(place, vec2(x, z))).add(ragged);
     const cover = dotted(smoothstep(-.03, .12, inside)).mul(smoothstep(.5, .7, inked));
-    color = mix(color, toSRGB(vec3(r, g, b)).mul(smoothstep(.05, .45, greyOutput.r).mul(.2).add(.85)), cover);
+    color = mix(color, toSRGB(vec3(r, g, b)).mul(facing.mul(.2).add(.85)), cover);
   }
-  return vec4(color, screenOutput.a);
-})();
+  return vec4(color, 1);
+};
 
 /** `positionNode` that thickens a shape as the ink comes in. Needs addSwell(). */
 export const swollen = positionLocal.add(attribute<'vec3'>('swell', 'vec3').mul(inked.mul(.021)));

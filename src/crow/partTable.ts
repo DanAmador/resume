@@ -6,7 +6,7 @@ import { SURFACES, type SurfaceName } from './surfaces';
 // outline, the alien's extras and the splats all read it, so a piece is posed and uploaded once a frame.
 
 /** Four matrix columns, the colour with 1 in alpha for unpainted skin, how it shines, and its ink. */
-const TEXELS = 7;
+const TEXELS = 8;
 const FLOATS = TEXELS * 4;
 /** The crow and the alien's extras need about 300. The texture has to exist before the pieces do. */
 const MAX_ROWS = 340;
@@ -45,8 +45,15 @@ export function rowOf(piece: Piece): number {
 /** The row of the piece a vertex belongs to, in merged meshes. */
 export const pieceRow = int(attribute<'float'>('piece', 'float').add(.5));
 
-/** Column 0 to 3 is the matrix, 4 the colour, 5 [metalness, roughness, clearcoat, iridescence], 6 [ink tones, kind]. */
+/** Column 0 to 3 is the matrix, 4 the colour, 5 [metalness, roughness, clearcoat, iridescence], 6 [ink tones, kind], 7 see setMarks(). */
 export const pieceTexel = (column: number, row: Node<'int'>) => textureLoad(table, ivec2(int(column), row));
+
+/** Which splatters of paint touch a piece, the last on top. Numbers from ink.ts, and room for MARKS of them. */
+export const MARKS = 4;
+export function setMarks(piece: Piece, splatters: number[]) {
+  const at = rowOf(piece) * FLOATS + 28;
+  for (let i = 0; i < MARKS; i++) data[at + i] = i < splatters.length ? splatters[i] + 1 : 0; // 0 is none
+}
 
 /** Call once a frame, when all world matrices are up to date. `paint` is 0 to 1. */
 export function uploadPieces(paint: number) {

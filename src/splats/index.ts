@@ -2,6 +2,7 @@ import {
   DataTexture, DynamicDrawUsage, Float32BufferAttribute, FloatType, InstancedBufferAttribute,
   InstancedBufferGeometry, Mesh, type PerspectiveCamera, RGBAFormat,
 } from 'three/webgpu';
+import { sweep } from '../crow/materials';
 import { allPieces, type Piece } from '../crow/partTable';
 import type { Random } from '../math';
 import { breathe } from '../slices';
@@ -66,17 +67,22 @@ export async function createSplats(
   mesh.visible = false;
 
   const data: SortData = {
-    x: Float32Array.from(splats, s => s.position.x),
-    y: Float32Array.from(splats, s => s.position.y),
-    z: Float32Array.from(splats, s => s.position.z),
+    positions: new Float32Array(splats.length * 3),
+    normals: new Float32Array(splats.length * 3),
     parts: Int16Array.from(splats, s => s.part),
+    sides: Uint8Array.from(splats, s => s.sides),
   };
+  splats.forEach(({ position, normal }, i) => {
+    position.toArray(data.positions, i * 3);
+    normal.toArray(data.normals, i * 3);
+  });
   const sortNow = createDepthSorter(data);
   const worker = new Worker(new URL('./depthSort.worker.ts', import.meta.url), { type: 'module' });
   worker.postMessage(data);
   let spare: SortJob | null = {
-    matrices: new Float32Array(allPieces.length * 16), view: new Float32Array(16), count: 0, landscapeTurn: 0,
-    order: new Float32Array(splats.length),
+    matrices: new Float32Array(allPieces.length * 16), view: new Float32Array(16), eye: [0, 0, 0],
+    withLandscape: false, landscapeTurn: 0, land: 0, sweep: 0, isWhole: false,
+    order: new Float32Array(splats.length), count: 0,
   };
   geometry.instanceCount = 0;
 
@@ -93,13 +99,17 @@ export async function createSplats(
   return {
     mesh,
     uniforms: splatUniforms,
-    /** Call after the crow and camera have moved. The new order arrives a frame or so later, unless it is needed `now`. */
-    update(camera: PerspectiveCamera, withLandscape: boolean, now: boolean) {
+    /** `isWhole` says that no part of the crow is out of its place. Call after the crow and camera have moved. The new order arrives a frame or so later, unless it is needed `now`. */
+    update(camera: PerspectiveCamera, withLandscape: boolean, isWhole: boolean, now: boolean) {
       if (!spare) return; // still sorting
       const job = spare;
       allPieces.forEach(({ mesh: { matrixWorld } }, i) => job.matrices.set(matrixWorld.elements, i * 16));
       job.view.set(camera.matrixWorldInverse.elements);
-      job.count = withLandscape ? splats.length : crowSplats.length;
+      job.eye = camera.position.toArray();
+      job.withLandscape = withLandscape;
+      job.isWhole = isWhole;
+      job.land = splatUniforms.land.value;
+      job.sweep = sweep.value;
       job.landscapeTurn = splatUniforms.landTurn.value;
       if (now) {
         sortNow(job);

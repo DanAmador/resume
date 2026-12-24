@@ -1,9 +1,9 @@
 import {
   BoxGeometry, type BufferGeometry, CylinderGeometry, ExtrudeGeometry, Group, InstancedMesh, LatheGeometry, type Material, Matrix4,
-  Mesh, type MeshStandardNodeMaterial, Shape, TorusGeometry, Vector2,
+  Mesh, MeshBasicNodeMaterial, type MeshStandardNodeMaterial, Shape, TorusGeometry, Vector2,
 } from 'three/webgpu';
 import type { Pose } from '../chapters';
-import { greyOutput, spilledOutput } from '../crow/ink';
+import { flatInk, spilledInk } from '../crow/ink';
 import { range } from '../math';
 import { standard } from '../screenOutput';
 
@@ -35,9 +35,11 @@ const inked = new Map<Material, Material>();
 function inInk(material: Material): Material {
   let ink = inked.get(material);
   if (!ink) {
-    ink = (material as MeshStandardNodeMaterial).clone();
-    (ink as MeshStandardNodeMaterial).outputNode = material === MATERIALS.stone ? spilledOutput : greyOutput;
-    inked.set(material, ink);
+    const { stone, iron, ink: marks } = MATERIALS;
+    const flat = new MeshBasicNodeMaterial();
+    flat.outputNode = material === stone ? spilledInk(.5, .93) : material === iron ? flatInk(.07, .5)
+      : material === marks ? flatInk(.07, .07) : flatInk(.07, .93);
+    inked.set(material, ink = flat);
   }
   return ink;
 }

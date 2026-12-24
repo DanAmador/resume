@@ -119,6 +119,18 @@ section a {
   padding: 10px 0;
 }
 
+section h2 a {
+  padding: 0;
+  font-weight: inherit;
+  text-decoration: none;
+}
+
+section h2 a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: .14em;
+}
+
 section:first-child > div {
   width: min(60vw, 640px);
   justify-content: flex-end;
@@ -227,5 +239,5 @@ section:last-child { min-height: 100vh; }
     font-size: 15px;
   }
 
-  section a { padding: 5px 0; }
+  section p ~ a { padding: 5px 0; }
 }

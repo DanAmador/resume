@@ -247,7 +247,7 @@ function frame(now: number, snap = false, draws = true) {
     splats.uniforms.time.value = prefersReducedMotion ? 0 : time;
     splats.uniforms.land.value = pose.splat;
     splats.uniforms.landTurn.value = pointer.yaw;
-    if (showSplats) splats.update(camera, pose.splat > .02, snap);
+    if (showSplats) splats.update(camera, pose.splat > .02, pose.paint < .001 && pose.alien < .001, snap);
     splats.mesh.visible = showSplats;
   }
   crow.group.visible = wipe < .999;
@@ -263,7 +263,9 @@ function frame(now: number, snap = false, draws = true) {
 
   // every other frame is enough for the soft shadow, and nothing solid is left once it is all splats
   frames++;
-  shadow.needsUpdate = snap || (crow.group.visible && frames % SHADOW_EVERY === 0) || frames < 3;
+  // in ink there is no light, so no shadow either
+  const castsShadow = crow.group.visible && pose.paint <= .001;
+  shadow.needsUpdate = castsShadow && (snap || frames % SHADOW_EVERY === 0) || frames < 3;
   scene.background = BACKGROUND;
   rehearse(renderer, scene, camera);
   renderer.render(scene, camera);
@@ -302,7 +304,7 @@ async function buildChapters(pause: () => Promise<unknown>) {
   await pause();
   const newSplats = await createSplats(crow.parts, [
     { sources: newAlien.solids, count: isSmallScreen ? 2500 : 5000 },
-  ], random, isSmallScreen ? { crow: 20000, landscape: 18000 } : { crow: 52000, landscape: 45000 });
+  ], random, isSmallScreen ? { crow: 20000, landscape: 18000 } : { crow: 36000, landscape: 34000 });
   scene.add(newSplats.mesh);
   await ready(probe('alien'), newSplats.mesh);
   splats = newSplats;

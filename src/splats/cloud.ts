@@ -13,6 +13,8 @@ export interface Splat {
   sizeV: number;
   color: Color;
   part: number;
+  /** One of SIDES. */
+  sides: number;
   /** Per-splat random number, used to stagger the animation. */
   random: number;
 }

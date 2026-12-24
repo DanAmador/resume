@@ -4,6 +4,7 @@ import { type Piece, rowOf } from '../crow/partTable';
 import { mix, type Random, vec } from '../math';
 import { breathe } from '../slices';
 import { color, type Splat } from './cloud';
+import { SIDES } from './depthSort';
 
 interface Triangle {
   part: number;
@@ -14,6 +15,7 @@ interface Triangle {
   /** Total weight of all triangles up to and including this one. */
   cumulative: number;
   isPlate: boolean;
+  sides: number;
   shade: number;
 }
 
@@ -28,22 +30,28 @@ function rimShade({ nu, nv }: PlateInfo, triangle: number): number {
 async function collectTriangles(parts: Piece[]): Promise<Triangle[]> {
   const triangles: Triangle[] = [];
   let cumulative = 0;
-  for (const [part, { mesh, isSkin }] of parts.entries()) {
+  for (const [part, piece] of parts.entries()) {
+    const { mesh, isSkin } = piece;
+    const outward = 'outward' in piece ? piece.outward as Vector3 : null;
     await breathe();
     const { attributes: { position }, index, userData } = mesh.geometry;
     const plate = userData.plate as PlateInfo | undefined;
     const vertex = (i: number) => vec(0, 0).fromBufferAttribute(position, index ? index.getX(i) : i);
     const count = (index ?? position).count / 3;
+    // the far wing is seen from the inside, past the body
+    const stickOut = 'community' in piece && /Wing|tail/.test(piece.community as string);
+    const sides = !plate ? SIDES.solid : stickOut ? SIDES.open : SIDES.plate;
     for (let i = 0; i < count; i++) {
       if (plate && (i >= plate.broadTriangles || i % 4 > 1)) continue; // one broad side is enough
       const a = vertex(i * 3), b = vertex(i * 3 + 1), c = vertex(i * 3 + 2);
       const normal = b.clone().sub(a).cross(c.clone().sub(a));
       const area = normal.length() / 2;
+      if (plate && outward && normal.dot(outward) < 0) normal.negate(); // mirrored ones face inward
       if (area < 1e-8) continue;
       cumulative += area * (isSkin ? 1 : .8);
       triangles.push({
         part, a, b, c, normal: normal.normalize(), cumulative,
-        isPlate: !!plate, shade: plate ? rimShade(plate, i) : 1,
+        isPlate: !!plate, sides, shade: plate ? rimShade(plate, i) : 1,
       });
     }
   }
@@ -61,7 +69,7 @@ export async function sampleCrow(parts: Piece[], count: number, random: Random):
     if (i % 200 === 0) await breathe();
     const target = (i + random()) / count * total;
     while (k < triangles.length - 1 && triangles[k].cumulative < target) k++;
-    const { part, a, b, c, normal, isPlate, shade } = triangles[k];
+    const { part, a, b, c, normal, isPlate, sides, shade } = triangles[k];
 
     let u = random(), v = random();
     if (u + v > 1) { u = 1 - u; v = 1 - v; }
@@ -77,6 +85,7 @@ export async function sampleCrow(parts: Piece[], count: number, random: Random):
       sizeV: size * (isPlate ? .6 : .8),
       color: color('#fff').multiplyScalar(mix(.7, 1.3, random()) * shade * partShade),
       part: rowOf(parts[part]),
+      sides,
       random: random(),
     });
   }
