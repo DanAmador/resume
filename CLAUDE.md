@@ -25,13 +25,14 @@ Landing page for Dan Amador (use that name, not a longer one) under the Drevolan
 - `src/scene/gloom.ts` is the day job: slump, sighs, rain cloud, tie, falling feathers, and a coffee it sips. `SIP` is the drinking pose, and the mug's place follows from it. A click cheers it up for a moment.
 - `src/crow/ink.ts` is the Mis-Wired look: three greys with comic dots between them, black shells for outlines, and flat paint. `src/scene/paint.ts` lands the paint, one more splatter per click. Paint sticks through the `rest` attribute, a vertex's place in the assembled crow, so any geometry with a crow material needs one.
 - `src/crow/alien.ts` adds the alien crow's eyes, antennae, halo and four-dimensional cube. Its starry skin is `alienOutput` in `src/crow/materials.ts`, driven by `otherworld`; the floating plates and the glitch are in `src/scene/plumage.ts`.
-- `src/scene/field.ts` is the wheat: instanced stalks bent in the vertex shader. `src/scene/cropCircles.ts` holds the formations, four at most. A click spreads the next one. The wheat draws itself, so the lens sets its look with `setView`.
+- `src/scene/field.ts` is the wheat: instanced stalks bent in the vertex shader. `src/scene/cropCircles.ts` holds the formations, four at most. A click spreads the next one. The wheat draws itself, so the lens switches its look with `setXray`.
 - `src/scene/mood.ts` is what it does alone: blink, tilt, sleep after 20 s, caw. `src/scene/dizzy.ts` is the circling easter egg. All of it is off with `prefers-reduced-motion`, and `?still` leaves `mood` out.
 - Caw sound is synthesised in `src/scene/cawSound.ts`. Browsers keep it silent until the visitor clicks.
-- The lens shows only while the crow is held (or Enter, on the focused canvas), and each hold shows the next view. A quick click is for paint, crop circles and caws, and a drag turns the crow.
-- The lens draws the scene into its own target first, by swapping materials. A quad in the main render then shows it. Modes are in `VIEWS`.
+- The lens is an x-ray and nothing else. It shows only while the crow or its platform is held (or Enter, on the focused canvas). A quick click is for paint, crop circles and caws, and a drag turns the crow.
+- The lens draws the scene into its own target first, by swapping materials. A quad in the main render then shows it.
+- `src/scene/stowaway.ts` is the easter egg: one mouse, in a different hiding place in each platform. Its meshes are on `STOWAWAY_LAYER`, which only the lens draws.
 - One seeded random generator is shared by the crow and then the splats, so the order of `random()` calls decides how both look.
-- `?still` stops the loop and exposes `window.still(mode, x, y, now)` for screenshots. Compare its output before and after a refactor.
+- `?still` stops the loop and exposes `window.still(lens, x, y, now)` for screenshots. Compare its output before and after a refactor.
 
 ## Next
 

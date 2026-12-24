@@ -5,7 +5,7 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 let waiting: { object: Object3D; done: () => void } | null = null;
 
 /** Shows everything in `object` and above it. Returns a function that puts it all back. */
-function reveal(object: Object3D) {
+export function reveal(object: Object3D) {
   const before: [Object3D, boolean, boolean][] = [];
   const show = (o: Object3D) => {
     before.push([o, o.visible, o.frustumCulled]);

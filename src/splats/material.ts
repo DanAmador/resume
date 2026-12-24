@@ -20,11 +20,9 @@ export const splatUniforms = {
   land: uniform(0),
   /** The landscape's rotation about the waymarker, in radians. */
   landTurn: uniform(0),
-  /** 1 draws solid discs in linear colour for the lens, instead of soft Gaussians for the screen. */
-  raw: uniform(0),
   time: uniform(0),
 };
-const { land, landTurn, raw, time } = splatUniforms;
+const { land, landTurn, time } = splatUniforms;
 
 const turnY = (v: Vec3, angle: Float) => vec3(
   v.x.mul(cos(angle)).add(v.z.mul(sin(angle))),
@@ -122,9 +120,8 @@ export function createSplatMaterial(splatData: DataTexture): NodeMaterial {
     vCorner.assign(corner);
     vColor.assign(color);
 
-    const size = scale.mul(mix(1, .62, raw));
-    position.addAssign(tangent.mul(corner.x).mul(tangentSize.w).mul(size));
-    position.addAssign(normalize(cross(normal, tangent)).mul(corner.y).mul(normalSize.w).mul(size).mul(stretch));
+    position.addAssign(tangent.mul(corner.x).mul(tangentSize.w).mul(scale));
+    position.addAssign(normalize(cross(normal, tangent)).mul(corner.y).mul(normalSize.w).mul(scale).mul(stretch));
 
     const clip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(position, 1));
     return select(scale.greaterThan(.001), clip, vec4(2, 2, 2, 1)); // off screen until it has a size
@@ -132,11 +129,9 @@ export function createSplatMaterial(splatData: DataTexture): NodeMaterial {
 
   const fragment = Fn(() => {
     const r = dot(vec2(vCorner), vCorner);
-    const isRaw = raw.greaterThan(.5);
     const gaussian = exp(r.mul(-.5)).mul(.96);
-    select(isRaw, r.greaterThan(2.6), gaussian.lessThan(.035)).discard();
-    const disc = select(r.greaterThan(1.7), vColor.mul(.35), vColor.mul(1.5).add(.03)); // with a dark outline
-    return select(isRaw, vec4(disc, 1), vec4(toSRGB(vColor), gaussian));
+    gaussian.lessThan(.035).discard();
+    return vec4(toSRGB(vColor), gaussian);
   });
 
   const material = new NodeMaterial();

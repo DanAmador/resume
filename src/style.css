@@ -155,23 +155,6 @@ section:last-child { min-height: 100vh; }
   #lens { transition: none; }
 }
 
-#lens span {
-  position: absolute;
-  left: calc(100% + 8px);
-  top: calc(50% - 13px);
-  padding: 1px 8px;
-  border-radius: 99px;
-  background: var(--ink);
-  color: var(--bg);
-  font: 500 14px/1.6 "Schibsted Grotesk", system-ui, sans-serif;
-  white-space: nowrap;
-}
-
-#lens.label-left span {
-  left: auto;
-  right: calc(100% + 8px);
-}
-
 /* ---------- community names in the graph ---------- */
 
 #communities {

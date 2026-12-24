@@ -13,7 +13,7 @@ import { createField } from './scene/field';
 import { createGaze } from './scene/gaze';
 import { createGloom, SIP } from './scene/gloom';
 import { createGraph } from './scene/graph';
-import { createLens, type LensMode } from './scene/lens';
+import { createLens } from './scene/lens';
 import { createMood } from './scene/mood';
 import { setTime, share } from './scene/pace';
 import { createPaint } from './scene/paint';
@@ -23,6 +23,7 @@ import { createQuality } from './scene/quality';
 import { BACKGROUND, createCamera, createRenderer, createScene, poseCamera } from './scene/stage';
 import { createStance, type Ground } from './scene/stance';
 import { createStand, STAND_TOP } from './scene/stand';
+import { createStowaway } from './scene/stowaway';
 import { runInOneGo } from './slices';
 import { rehearse, warmUp } from './scene/warmUp';
 import { createSplats } from './splats';
@@ -31,7 +32,7 @@ import { waymarkerTop } from './splats/landscape';
 declare global {
   interface Window {
     /** Only with ?still: draws one frame and returns the part count. For screenshots. */
-    still?: (mode?: LensMode, x?: number, y?: number, now?: number) => number;
+    still?: (lens?: boolean, x?: number, y?: number, now?: number) => number;
   }
 }
 
@@ -54,6 +55,7 @@ scene.matrixWorldAutoUpdate = false; // frame() does it once, and the lens needs
 scene.add(crow.group, stand.group, dizzy.gears);
 
 const raycaster = new Raycaster();
+raycaster.layers.enableAll();
 const plumage = createPlumage(crow);
 
 // What later chapters need. Built in the background once the crow is on screen, so it doesn't wait for them.
@@ -64,11 +66,21 @@ let alien: ReturnType<typeof createAlien> | undefined;
 let field: Awaited<ReturnType<typeof createField>> | undefined;
 let splats: Awaited<ReturnType<typeof createSplats>> | undefined;
 let lens: ReturnType<typeof createLens> | undefined;
+let stowaway: ReturnType<typeof createStowaway> | undefined;
 
 /** Close enough to a part to mean the crow, also when it is in pieces. */
 function pointsAtCrow(ray: Ray): boolean {
   const position = vec(0, 0);
   return crow.parts.some(({ mesh }) => ray.distanceSqToPoint(mesh.getWorldPosition(position)) < .05);
+}
+
+/** What the crow stands on can be looked into as well. */
+function pointsAtPlatform(): boolean {
+  const platforms = [];
+  if (stand.group.visible) platforms.push(stand.group);
+  if (field?.group.visible) platforms.push(field.soil);
+  if (stowaway?.waymarker.visible) platforms.push(stowaway.stone);
+  return raycaster.intersectObjects(platforms).length > 0;
 }
 
 const cursorPixels = () => ({ x: (pointer.aim.x + 1) / 2 * viewWidth(), y: (1 - pointer.aim.y) / 2 * viewHeight() });
@@ -88,7 +100,7 @@ const pointer = createPointer(canvas, {
   },
   onHold() {
     raycaster.setFromCamera(pointer.aim, camera);
-    if (!lens || !pointsAtCrow(raycaster.ray)) return false;
+    if (!lens || !(pointsAtCrow(raycaster.ray) || pointsAtPlatform())) return false;
     lens.open();
     return true;
   },
@@ -225,6 +237,7 @@ function frame(now: number, snap = false, draws = true) {
   stand.setInk(pose.paint > .001);
   stand.update(pose, heading);
   field?.update(time, pose.alien, pointer.yaw, hoverRay, snap);
+  stowaway?.update(time, progress, pointer.yaw);
   scene.updateMatrixWorld();
   uploadPieces(pose.paint);
   poseCamera(camera, pose);
@@ -234,7 +247,7 @@ function frame(now: number, snap = false, draws = true) {
     splats.uniforms.time.value = prefersReducedMotion ? 0 : time;
     splats.uniforms.land.value = pose.splat;
     splats.uniforms.landTurn.value = pointer.yaw;
-    if (showSplats || lens?.needsSplats()) splats.update(camera, pose.splat > .02, snap);
+    if (showSplats) splats.update(camera, pose.splat > .02, snap);
     splats.mesh.visible = showSplats;
   }
   crow.group.visible = wipe < .999;
@@ -302,11 +315,17 @@ async function buildChapters(pause: () => Promise<unknown>) {
   alien = newAlien;
   field = newField;
 
+  stowaway = createStowaway(stand.group, field.soil);
+  scene.add(stowaway.waymarker);
+
   lens = createLens({
-    renderer, scene, camera, splats, stand: stand.group, crow, field,
-    hidden: [...graph.extras, gloom.group, dizzy.gears, ...paint.outlines],
+    renderer, scene, camera, stand: stand.group, crow, field,
+    hidden: [splats.mesh, ...graph.extras, gloom.group, dizzy.gears, ...paint.outlines],
   });
   lens.resize();
+  await pause();
+  lens.prepare(stand.group, field.group, stowaway.waymarker);
+  await ready(lens.glass);
 }
 
 const poster = byId('poster');
@@ -315,8 +334,8 @@ if (isStill) {
   runInOneGo();
   await buildChapters(async () => {});
   poster.hidden = true;
-  window.still = (mode, x, y, now = 0) => {
-    if (mode) lens?.open(mode);
+  window.still = (opensLens, x, y, now = 0) => {
+    if (opensLens) lens?.open();
     if (x !== undefined && y !== undefined) {
       pointer.aim.set(x, -y);
       pointer.hovers = true;

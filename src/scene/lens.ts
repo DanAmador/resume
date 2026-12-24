@@ -1,4 +1,4 @@
-import { Fn, normalView, positionGeometry, screenCoordinate, screenUV, texture, uniform, vec4 } from 'three/tsl';
+import { Fn, positionGeometry, screenCoordinate, screenUV, texture, uniform, vec4 } from 'three/tsl';
 import {
   AdditiveBlending, Color, DoubleSide, HalfFloatType, type Material, Mesh, MeshBasicNodeMaterial,
   NodeMaterial, type Object3D, type PerspectiveCamera, PlaneGeometry, RenderTarget, type Scene, Vector2,
@@ -6,56 +6,27 @@ import {
 } from 'three/webgpu';
 import { type Crow, INSIDES_LAYER } from '../crow/assembly';
 import { forPieces, isHolder } from '../crow/batch';
-import { sweep } from '../crow/materials';
 import { byId, viewHeight, viewWidth } from '../dom';
 import { clamp } from '../math';
 import { toSRGB } from '../screenOutput';
-import type { Splats } from '../splats';
 import type { Field } from './field';
 import { isNarrow } from './stage';
-
-export type LensMode = 'xray' | 'wire' | 'normal' | 'splat';
+import { STOWAWAY_LAYER, xrayGlow } from './stowaway';
+import { reveal } from './warmUp';
 
 /** The same look for ordinary meshes and for the crow's merged pieces. */
 interface Pair {
   plain: Material;
   pieces: Material;
 }
-const pair = (create: () => NodeMaterial): Pair => ({ plain: create(), pieces: forPieces(create()) });
 
-interface View {
-  /** Stands in for the material of every mesh, or null to leave them alone. */
-  material: Pair | null;
-  background: Color;
-}
-
-const xray = (color: string, opacity: number) => new MeshBasicNodeMaterial({
+const crowGlow = (color: string, opacity: number) => new MeshBasicNodeMaterial({
   color, opacity, transparent: true, blending: AdditiveBlending, depthWrite: false, depthTest: false, side: DoubleSide,
 });
+const PLATE = new Color('#0b1720');
+const SHELL: Pair = { plain: xrayGlow('#7fc4ff', .022, .085), pieces: forPieces(crowGlow('#7fc4ff', .045)) };
+const INSIDES: Pair = { plain: crowGlow('#ffd9a0', .13), pieces: forPieces(crowGlow('#ffd9a0', .13)) };
 
-/** View-space normals written as they are, for a paler look than MeshNormalMaterial's. */
-function normals() {
-  const material = new MeshBasicNodeMaterial({ side: DoubleSide });
-  material.colorNode = normalView.mul(.5).add(.5);
-  return material;
-}
-
-const VIEWS: Record<LensMode, View> = {
-  xray: { material: pair(() => xray('#7fc4ff', .045)), background: new Color('#0b1720') },
-  wire: {
-    material: pair(() => new MeshBasicNodeMaterial({ color: '#131412', wireframe: true, transparent: true, opacity: .32 })),
-    background: new Color('#f2f2ee'),
-  },
-  normal: { material: pair(normals), background: new Color('#8080ff') },
-  splat: { material: null, background: new Color('#e9e9e4') },
-};
-const XRAY_INSIDES = pair(() => xray('#ffd9a0', .13));
-
-const NAMES: Record<LensMode, string> = { xray: 'X-ray', wire: 'Wireframe', normal: 'Normals', splat: 'Splats' };
-const MODES = Object.keys(NAMES) as LensMode[];
-
-/** Room the label needs beside the lens. */
-const LABEL_WIDTH = 110;
 /** How far above a finger the lens sits, in pixels. */
 const TOUCH_LIFT = 90;
 
@@ -94,22 +65,21 @@ interface LensOptions {
   field: Field;
   /** Things the lens leaves out. */
   hidden: Object3D[];
-  splats: Splats;
 }
 
-/** A round lens that draws the scene a second time in another way. Closed until open() is called. */
-export function createLens({ renderer, scene, camera, crow, stand, field, hidden, splats }: LensOptions) {
+/** A round lens that x-rays the scene by drawing it a second time. Closed until open() is called. */
+export function createLens({ renderer, scene, camera, crow, stand, field, hidden }: LensOptions) {
   const element = byId('lens');
-  const label = element.querySelector('span')!;
   const target = new RenderTarget(4, 4, { samples: 4, type: HalfFloatType });
   const porthole = createPorthole(target);
   porthole.mesh.visible = false;
   scene.add(porthole.mesh);
 
   const meshes: Mesh[] = [];
-  for (const root of [crow.group, stand, field.soil]) root.traverse(o => { if (o instanceof Mesh && !isHolder(o)) meshes.push(o); });
+  for (const root of [crow.group, stand, field.soil]) root.traverse(o => {
+    if (o instanceof Mesh && !isHolder(o) && !o.layers.isEnabled(STOWAWAY_LAYER)) meshes.push(o);
+  });
 
-  let mode: LensMode = 'splat'; // so the first one is x-ray
   let isOpen = false;
   let x = 0, y = 0;
 
@@ -117,58 +87,59 @@ export function createLens({ renderer, scene, camera, crow, stand, field, hidden
     x = clamp(nextX, 30, viewWidth() - 30);
     y = clamp(nextY, 60, viewHeight() - 60);
     element.style.translate = `${x}px ${y}px`;
-    // keep the label on screen
-    element.classList.toggle('label-left', x + element.offsetWidth / 2 + LABEL_WIDTH > viewWidth());
   }
 
   // scene.overrideMaterial won't do: it takes `transparent` from the material it replaces
   function renderWith({ plain, pieces }: Pair) {
     const originals = meshes.map(m => m.material);
     for (const m of meshes) m.material = m.userData.isBatch ? pieces : plain;
-    renderer.setTransparentSort((a, b) => a.z! - b.z!); // nearest first, so near wires hide far ones
     renderer.render(scene, camera);
-    renderer.setTransparentSort(null);
     meshes.forEach((m, i) => { m.material = originals[i]; });
   }
 
-  /** Draws the scene into `target` in the current mode. */
-  function renderView() {
-    const { material, background } = VIEWS[mode];
-    scene.background = background;
+  /** Draws into `target`: the shell, then the insides over it in a warmer tint, then who lives there. */
+  function renderPlate() {
+    scene.background = PLATE;
     renderer.setRenderTarget(target);
-
-    if (mode === 'xray') { // shell first, then the insides over it in a warmer tint
-      camera.layers.set(0);
-      renderWith(material!);
-      camera.layers.set(INSIDES_LAYER);
-      scene.background = null;
-      renderer.autoClear = false;
-      renderWith(XRAY_INSIDES);
-      renderer.autoClear = true;
-      camera.layers.set(0);
-      camera.layers.enable(INSIDES_LAYER);
-    } else if (material) {
-      renderWith(material);
-    } else {
-      const mainSweep = sweep.value;
-      sweep.value = 99; // the whole crow, however far the page has got
-      splats.uniforms.raw.value = 1;
-      renderer.render(scene, camera);
-      splats.uniforms.raw.value = 0;
-      sweep.value = mainSweep;
-    }
-
+    camera.layers.set(0);
+    renderWith(SHELL);
+    scene.background = null;
+    renderer.autoClear = false;
+    camera.layers.set(INSIDES_LAYER);
+    renderWith(INSIDES);
+    camera.layers.set(STOWAWAY_LAYER);
+    renderer.render(scene, camera);
+    renderer.autoClear = true;
+    camera.layers.set(0);
+    camera.layers.enable(INSIDES_LAYER);
     renderer.setRenderTarget(null);
   }
 
-  return {
-    needsSplats: () => isOpen && mode === 'splat',
+  /** Leaves the scene's objects as it found them. */
+  function renderView() {
+    const objects = [crow.group, porthole.mesh, ...hidden];
+    const visibility = objects.map(o => o.visible);
+    for (const o of objects) o.visible = o === crow.group;
+    field.setXray(true);
+    renderPlate();
+    field.setXray(false);
+    objects.forEach((o, i) => { o.visible = visibility[i]; });
+  }
 
-    /** Opens in its usual place, in the given mode or the one after the last. */
-    open(next: LensMode = MODES[(MODES.indexOf(mode) + 1) % MODES.length]) {
+  return {
+    /** What shows the picture on the page. */
+    glass: porthole.mesh,
+
+    /** Draws everything once, unseen, so the first hold doesn't stall on shaders. */
+    prepare(...objects: Object3D[]) {
+      const restore = objects.map(reveal).reverse();
+      renderView();
+      for (const putBack of restore) putBack();
+    },
+
+    /** Opens in its usual place. */
+    open() {
       isOpen = true;
-      mode = next;
-      label.textContent = NAMES[mode];
       element.classList.add('open');
       if (isNarrow()) place(viewWidth() * .56, viewHeight() * .33);
       else place(viewWidth() * .765, viewHeight() * .42);
@@ -197,25 +168,14 @@ export function createLens({ renderer, scene, camera, crow, stand, field, hidden
       if (isOpen) place(x, y);
     },
 
-    /** Call before the main render, which shows the result. Leaves the scene's objects as it found them. */
+    /** Call before the main render, which shows the result. */
     render() {
       if (!isOpen && !porthole.mesh.visible) return; // measuring costs a layout
       const radius = element.getBoundingClientRect().width / 2; // follows the animation in style.css
       porthole.mesh.visible = radius > 2;
       if (!porthole.mesh.visible) return;
 
-      const objects = [crow.group, stand, field.soil, splats.mesh, porthole.mesh, ...hidden];
-      const visibility = objects.map(o => o.visible);
-      crow.group.visible = mode !== 'splat';
-      stand.visible = stand.visible && mode !== 'xray' && mode !== 'splat';
-      field.soil.visible = mode !== 'xray' && mode !== 'splat';
-      for (const o of [porthole.mesh, ...hidden]) o.visible = false;
-      splats.mesh.visible = mode === 'splat';
-      field.setView(mode);
       renderView();
-      field.setView(null);
-      objects.forEach((o, i) => { o.visible = visibility[i]; });
-
       const ratio = renderer.getPixelRatio();
       porthole.center.value.set(x * ratio, y * ratio);
       porthole.radius.value = radius * ratio - 1;

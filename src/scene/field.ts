@@ -1,5 +1,5 @@
 import {
-  attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cos, dot, float, Fn, mix, normalize,
+  attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cos, dot, Fn, mix, normalize,
   positionGeometry, positionWorld, select, sin, smoothstep, uniform, varyingProperty, vec2, vec3, vec4,
 } from 'three/tsl';
 import {
@@ -11,7 +11,6 @@ import { clamp, createRandom, ease, mix as mixNumber, range, vec } from '../math
 import { standard, toSRGB } from '../screenOutput';
 import { FORMATIONS } from './cropCircles';
 import { breathe } from '../slices';
-import type { LensMode } from './lens';
 import { share } from './pace';
 
 const RADIUS = 4.1;
@@ -23,8 +22,6 @@ const SEGMENTS = isSmallScreen ? 3 : 5;
 /** How long a new formation takes to spread, and how long it stays before the next one. */
 const SPREAD_SECONDS = 2.6;
 const HOLD_SECONDS = 14;
-
-const VIEW_NUMBER: Record<LensMode, number> = { xray: 1, wire: 2, normal: 3, splat: 4 };
 
 const uniforms = {
   /** 0 to 1: how far the wheat has grown in. */
@@ -43,8 +40,8 @@ const uniforms = {
   /** The cursor on the field, and how hard it presses. */
   cursor: uniform(new Vector2()),
   press: uniform(0),
-  /** 0 on the page, otherwise a VIEW_NUMBER. */
-  view: uniform(0),
+  /** 1 while the lens draws. */
+  xray: uniform(0),
 };
 
 /** One stalk: a strip with a narrow stem and a wide ear. x is -1 to 1, y is 0 at the root and 1 at the tip. */
@@ -85,7 +82,7 @@ const rotate = (v: Node<'vec2'>, angle: Node<'float'>) => vec2(
 );
 
 function createWheatMaterial() {
-  const { grown, turn, sunk, time, from, to, origin, front, cursor, press, view } = uniforms;
+  const { grown, turn, sunk, time, from, to, origin, front, cursor, press, xray } = uniforms;
   const vColor = varyingProperty('vec3', 'vWheat');
 
   const vertex = Fn(() => {
@@ -93,8 +90,7 @@ function createWheatMaterial() {
     const down = attribute<'vec4'>('down', 'vec4');
     const angles = attribute<'vec4'>('angles', 'vec4');
     const root = stalk.xy.toVar();
-    const isPoint = view.equal(4); // the splat lens shows only the ears, as a point cloud
-    const t = select(isPoint, mix(.8, 1, positionGeometry.y), positionGeometry.y).toVar();
+    const t = positionGeometry.y;
 
     // bend is a horizontal vector: which way the stalk leans, and how far in radians
     const lay = (which: Node<'vec4'>) => {
@@ -133,7 +129,7 @@ function createWheatMaterial() {
     const along = vec3(direction.x.mul(sin(lean)), cos(lean), direction.y.mul(sin(lean)));
     const across = normalize(along.cross(toCamera));
     const ear = smoothstep(.6, .72, t).mul(smoothstep(1.02, .86, t));
-    const width = mix(.0055, .0155, ear).mul(size).mul(select(isPoint, float(1.7), float(1)));
+    const width = mix(.0055, .0155, ear).mul(size);
     position.addAssign(across.mul(positionGeometry.x).mul(width));
 
     // colour: dark at the root when standing, pale and shiny when laid flat
@@ -150,17 +146,14 @@ function createWheatMaterial() {
     const edge = smoothstep(0, .2, reached).mul(smoothstep(.75, .2, reached)).mul(smoothstep(1, .9, front));
     color.addAssign(vec3(.12, .75, .2).mul(beneath.mul(.16).add(edge.mul(.55))).mul(t));
 
-    const seen = select(view.equal(1), mix(vec3(.006, .02, .04), vec3(.12, .5, .8), flat.mul(t)),
-      select(view.equal(2), mix(vec3(.55), vec3(.02), flat.mul(.8)),
-        select(view.equal(3), vec4(cameraViewMatrix.mul(vec4(across.cross(along), 0))).xyz.mul(.5).add(.5), color)));
-    vColor.assign(seen);
+    vColor.assign(select(xray.equal(1), mix(vec3(.006, .02, .04), vec3(.12, .5, .8), flat.mul(t)), color));
     return cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(position, 1));
   });
 
   const material = new NodeMaterial();
   material.vertexNode = vertex();
   // the lens converts its own picture
-  material.fragmentNode = vec4(select(view.equal(0), toSRGB(vColor), vColor), 1);
+  material.fragmentNode = vec4(select(xray.equal(0), toSRGB(vColor), vColor), 1);
   material.side = DoubleSide;
   return material;
 }
@@ -220,9 +213,9 @@ export async function createField(count: number) {
       change(time, locate(ray) ?? undefined);
     },
 
-    /** The wheat draws itself, so the lens tells it how. Null is the normal look. */
-    setView(mode: LensMode | null) {
-      uniforms.view.value = mode ? VIEW_NUMBER[mode] : 0;
+    /** The wheat draws itself, so the lens tells it when to look x-rayed. */
+    setXray(on: boolean) {
+      uniforms.xray.value = on ? 1 : 0;
     },
 
     /** `amount` is 0 to 1. `hoverRay` is null when nothing hovers. `snap` skips the spreading. */
