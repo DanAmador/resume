@@ -1,0 +1,55 @@
+import type { PerspectiveCamera } from 'three';
+import { NECK, type Crow } from '../crow/assembly';
+import { prefersReducedMotion } from '../dom';
+import { clamp, mix, vec } from '../math';
+import type { Pointer } from './pointer';
+
+/** A plane between the crow and the viewer, where the cursor is taken to be. */
+const CURSOR_PLANE_Z = 3.2;
+
+/**
+ * The crow looks at the cursor: a real aim, split between body and head.
+ * The head takes most of the turn in quick stops, as a bird's does. The body follows slowly.
+ */
+export function createGaze({ group, head }: Crow, camera: PerspectiveCamera, pointer: Pointer) {
+  let yaw = -.4, pitch = 0;
+  let targetYaw = -.4, targetPitch = 0, targetRoll = 0;
+  let targetSetAt = 0;
+  const eyes = vec(0, 0), toCursor = vec(0, 0), direction = vec(0, 0);
+  head.rotation.order = 'YZX';
+
+  const gaze = {
+    bodyYaw: 0,
+    /** `heading` is where the body faces before looking. `snap` skips the easing. */
+    update(time: number, heading: number, open: number, snap: boolean) {
+      direction.set(pointer.aim.x, pointer.aim.y, .5).unproject(camera).sub(camera.position).normalize();
+      toCursor.copy(camera.position)
+        .addScaledVector(direction, (CURSOR_PLANE_Z - camera.position.z) / direction.z);
+      group.updateMatrixWorld();
+      group.localToWorld(eyes.copy(NECK)).y += .35;
+      toCursor.sub(eyes);
+
+      // 0 faces right, negative turns to the viewer
+      const turn = Math.atan2(-toCursor.z, toCursor.x) - heading;
+      const wanted = clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -2.5, 1.2);
+      const elevation = Math.atan2(toCursor.y, Math.hypot(toCursor.x, toCursor.z));
+      const nextYaw = clamp(wanted * .68, -1.45, .8) * (1 - .75 * open);
+      const nextPitch = clamp(elevation, -.55, .6) * (1 - .8 * open);
+
+      const change = Math.abs(nextYaw - targetYaw) + Math.abs(nextPitch - targetPitch);
+      if (snap || change > .1 || time - targetSetAt > .7) {
+        targetYaw = nextYaw;
+        targetPitch = nextPitch;
+        targetSetAt = time;
+        const sway = prefersReducedMotion ? 0 : .12 * Math.sin(time * 2.3);
+        targetRoll = clamp(-nextYaw * .16 + sway, -.3, .3);
+      }
+
+      yaw = mix(yaw, targetYaw, snap ? 1 : .2);
+      pitch = mix(pitch, targetPitch, snap ? 1 : .2);
+      gaze.bodyYaw = mix(gaze.bodyYaw, clamp(wanted * .32, -.75, .35) * (1 - .85 * open), snap ? 1 : .05);
+      head.rotation.set(snap ? targetRoll : mix(head.rotation.x, targetRoll, .15), yaw, pitch);
+    },
+  };
+  return gaze;
+}

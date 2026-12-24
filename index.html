@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dan Amador</title>
+  <meta name="description" content="Dan Amador builds 3D tools and games: Semantra, Mis-Wired and Camino.">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#cbccc7">
+  <link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <canvas id="gl" aria-label="A black mechanical crow that watches the cursor. It comes apart and changes form as the page scrolls."></canvas>
+  <p id="fail" role="status">Loading the crow…</p>
+
+  <header>
+    <a href="#top">Drevolan</a>
+    <nav>
+      <a href="#semantra">Semantra</a>
+      <a href="#miswired">Mis-Wired</a>
+      <a href="#camino">Camino</a>
+      <a href="#contact">Contact</a>
+    </nav>
+  </header>
+
+  <!-- One <section> per chapter. Each needs a column in src/chapters.ts. -->
+  <main>
+    <section id="top">
+      <div>
+        <h1>Dan Amador</h1>
+        <p>I build 3D tools and games. Scroll to take the crow apart, drag to turn it, click to ruffle it.</p>
+      </div>
+    </section>
+
+    <section id="work">
+      <div>
+        <h2>The day job</h2>
+        <p>I run the 3D viewport at Assemblio, where one model can have thousands of parts.</p>
+        <p>Before that: Virtonomy, Threedy and Maxon.</p>
+      </div>
+    </section>
+
+    <section id="semantra">
+      <div>
+        <h2>Semantra</h2>
+        <p>Open a graph file, a CAD assembly or live Wikidata, and explore it as one 3D graph.</p>
+        <a href="https://graph.drevolan.com">Open Semantra</a>
+      </div>
+    </section>
+
+    <section id="miswired">
+      <div>
+        <h2>Mis-Wired</h2>
+        <p>A physics brawler for one to four players. Wire cards into a weapon, then hit your friends with it.</p>
+        <a href="https://game.drevolan.com">Play the demo</a>
+      </div>
+    </section>
+
+    <section id="camino">
+      <div>
+        <h2>Camino</h2>
+        <p>The Camino de Santiago, filmed by drone and phone and rebuilt as 3D splats.</p>
+        <p>Coming soon at camino.drevolan.com</p>
+      </div>
+    </section>
+
+    <section id="contact">
+      <div>
+        <h2>Say hello</h2>
+        <p>dan@drevolan.com</p>
+        <a href="mailto:dan@drevolan.com">Write me an email</a>
+      </div>
+    </section>
+  </main>
+
+  <button id="lens" aria-label="Inspection lens. Drag it, or move it with the arrow keys."></button>
+  <div id="modes" role="group" aria-label="What the lens shows">
+    <button data-mode="xray" aria-pressed="true">X-ray</button>
+    <button data-mode="wire" aria-pressed="false">Wireframe</button>
+    <button data-mode="normal" aria-pressed="false">Normals</button>
+    <button data-mode="splat" aria-pressed="false">Splats</button>
+  </div>
+
+  <!-- Inline and first, so it also catches a main module that fails to start. -->
+  <script>
+    addEventListener('error', () => {
+      const status = document.getElementById('fail');
+      status.hidden = false;
+      status.textContent = 'The 3D view could not start in this browser.';
+    });
+  </script>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
