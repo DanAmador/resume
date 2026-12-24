@@ -225,7 +225,7 @@ function poseCrow(time: number, pose: Pose, heading: number, assembled: number, 
 
   alien?.update(time, pose.alien, { eyesClosed, excited: Math.max(mood.fluff, dizzy.level * .7) });
 
-  gloom?.update(time, pose.gloom * assembled, heading);
+  gloom?.update(time, pose.gloom * assembled, heading, snap);
   dizzy.placeGears(head.getWorldPosition(vec(0, 0)).add(vec(.2, .78)));
 }
 
@@ -320,8 +320,8 @@ async function buildChapters(pause: () => Promise<unknown>) {
   await pause();
   const newGloom = createGloom(crow);
   scene.add(newGloom.group);
-  newGloom.update(0, 0, 0);
-  await ready(...newGloom.group.children);
+  newGloom.update(0, 0, 0, true);
+  await ready(...newGloom.group.children, newGloom.tie);
   gloom = newGloom;
 
   await pause();

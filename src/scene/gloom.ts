@@ -4,8 +4,6 @@ import {
 } from 'three/webgpu';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type Crow, NECK } from '../crow/assembly';
-import { torso } from '../crow/body';
-import { plate } from '../crow/geometry';
 import { createBatch, createHolder } from '../crow/batch';
 import { crowMaterial } from '../crow/materials';
 import { SURFACES } from '../crow/surfaces';
@@ -14,6 +12,7 @@ import { clamp, createRandom, ease, mix, range, vec } from '../math';
 import { standard } from '../screenOutput';
 import type { HeadPose } from './gaze';
 import { STAND_TOP } from './stand';
+import { createTie } from './tie';
 
 const SIGH_EVERY = 6;
 const CHEER_SECONDS = 2.6;
@@ -88,22 +87,7 @@ export function createGloom({ group: body, head, parts }: Crow) {
   const drops = range(DROPS).map(() => ({ x: (random() - .5) * 1.1, z: (random() - .5) * .5, phase: random(), speed: mix(1.1, 1.5, random()) }));
   group.add(cloud, rain);
 
-  // the tie follows the chest, from the neck down
-  const tie = new Group();
-  const cloth = standard({ color: '#e4481f', roughness: .7 });
-  const strip = (from: number, to: number, width: (t: number) => number, lift: number) =>
-    new Mesh(plate((u, v) => {
-      const across = (2 * v - 1) * width(u);
-      const point = torso.surface(mix(from, to, u), Math.PI, lift);
-      return point.setZ(across).add(vec(-.5 * across * across, 0));
-    }, 20, 6, .014), cloth);
-  tie.add(
-    strip(.91, .52, t => t < .86 ? mix(.055, .15, t / .86) : .15 * (1 - (t - .86) / .14) + .002, 1.2),
-    strip(.955, .895, t => mix(.105, .06, t), 1.27),
-  );
-  tie.traverse(o => { o.castShadow = true; });
-  body.add(tie);
-
+  const tie = createTie(body);
   const coffee = createCoffee();
   group.add(coffee.group);
 
@@ -125,6 +109,7 @@ export function createGloom({ group: body, head, parts }: Crow) {
 
   const gloom = {
     group,
+    tie: tie.group,
     /** 0 to 1: how low it feels right now. */
     level: 0,
     /** 0 to 1 over each breath out. */
@@ -162,9 +147,10 @@ export function createGloom({ group: body, head, parts }: Crow) {
     },
 
     /** Call once the crow is in place. */
-    update(time: number, amount: number, heading: number) {
+    update(time: number, amount: number, heading: number, snap: boolean) {
       const shown = ease(clamp(amount * 1.6 - .5));
-      group.visible = tie.visible = shown > .01;
+      group.visible = shown > .01;
+      tie.update(time, shown, snap);
       if (!group.visible) {
         since = null;
         return;
@@ -185,7 +171,6 @@ export function createGloom({ group: body, head, parts }: Crow) {
         puff.position.set(COFFEE.x + .05 * Math.sin(rise * 7 + i * 2), COFFEE.y + .05 + rise * .55, .04 * Math.cos(rise * 6 + i));
         puff.scale.setScalar(Math.max(.001, Math.sin(rise * Math.PI) * (.6 + rise)));
       });
-      tie.scale.setScalar(Math.max(.001, shown));
 
       drops.forEach(({ x, z, phase, speed }, i) => {
         const fall = (t * speed + phase) % 1;
