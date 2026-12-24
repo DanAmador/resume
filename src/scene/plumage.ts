@@ -1,4 +1,4 @@
-import type { Ray, Vector3 } from 'three/webgpu';
+import { Quaternion, type Ray, type Vector3 } from 'three/webgpu';
 import type { Pose } from '../chapters';
 import type { Crow, Part } from '../crow/assembly';
 import { prefersReducedMotion } from '../dom';
@@ -11,12 +11,25 @@ const RIPPLE_SPEED = 3.6;
 const SLIP_SECONDS = 1.1;
 const SLIP_EVERY = 5;
 
+/** Where the wings and the tail hinge when the crow hops. */
+const SHOULDERS = { rightWing: vec(.5, 1, .34), leftWing: vec(.5, 1, -.34) };
+const WING_AXES = { rightWing: vec(-1, .65).normalize(), leftWing: vec(1, -.65).normalize() };
+const TAIL_ROOT = vec(-1.25, -.02);
+const TAIL_AXIS = vec(0, 0, -1);
+
 /** Moves and colours every part: exploded view, graph, paint, hover lift and click ripple. */
 export function createPlumage({ parts }: Crow) {
   const ripple = { startedAt: -9, origin: vec(0, 0) };
   const position = vec(0, 0);
   let caw = 0; // 1 opens the beak
   let fluff = 0;
+  let wings = 0, tail = 0;
+  const hinge = new Quaternion();
+  function swing({ mesh }: Part, pivot: Vector3, axis: Vector3, angle: number) {
+    hinge.setFromAxisAngle(axis, angle);
+    mesh.position.sub(pivot).applyQuaternion(hinge).add(pivot);
+    mesh.quaternion.premultiply(hinge);
+  }
 
   /** How far the cursor or the ripple wants to raise a plate. */
   function targetLift(part: Part, rippleAge: number, hoverRay: Ray | null): number {
@@ -40,6 +53,12 @@ export function createPlumage({ parts }: Crow) {
     /** Raises every feather by at least this much for the next frame. */
     fluff(amount: number) {
       fluff = amount;
+    },
+
+    /** Holds the wings out, 0 to 1, and the tail up, in radians. */
+    balance(wingsOut: number, tailUp: number) {
+      wings = wingsOut;
+      tail = tailUp;
     },
 
     /** Holds the beak open by at least this much, from 0 to 1. */
@@ -85,6 +104,10 @@ export function createPlumage({ parts }: Crow) {
         mesh.scale.setScalar(Math.max(.03, 1 - 1.15 * graph));
         const wobble = Math.sin(time * .6 + i) * .05 * idle * away;
         mesh.quaternion.setFromAxisAngle(part.spinAxis, tumble * part.spin + wobble + part.lift * .16);
+        const { community } = part;
+        if (wings > .001 && (community === 'leftWing' || community === 'rightWing')) {
+          swing(part, SHOULDERS[community], WING_AXES[community], wings * .4 * (1 - away));
+        } else if (tail && community === 'tail') swing(part, TAIL_ROOT, TAIL_AXIS, tail * (1 - away));
         if (part.isJaw) {
           mesh.rotation.z -= caw * .3;
           mesh.position.y -= caw * .1;

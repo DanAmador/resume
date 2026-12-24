@@ -15,7 +15,7 @@ import { share } from './pace';
 // anatomy is a community. Colours are Semantra's territory hues with more chroma.
 
 /** Where each community gathers: still roughly a crow, with its wings up. */
-const PLACES: Record<Community, { at: Vector3; color: string; label: string }> = {
+export const PLACES: Record<Community, { at: Vector3; color: string; label: string }> = {
   head: { at: vec(2.2, 1.85, .1), color: '#3f6fa8', label: 'Head' },
   body: { at: vec(.95, .1, .5), color: '#5f8f5a', label: 'Body' },
   skeleton: { at: vec(-.7, .5, -.3), color: '#7b746a', label: 'Skeleton' },

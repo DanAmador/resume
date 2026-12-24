@@ -4,7 +4,7 @@ import { createCrow } from './crow';
 import { INSIDES_LAYER } from './crow/assembly';
 import { createAlien } from './crow/alien';
 import { inked } from './crow/ink';
-import { crowMaterial, type Look, otherworld, otherworldTime, sweep } from './crow/materials';
+import { crowMaterial, type Look, setOtherworld, sweep } from './crow/materials';
 import { uploadPieces } from './crow/partTable';
 import { byId, isSmallScreen, measureView, prefersReducedMotion, viewHeight, viewWidth } from './dom';
 import { clamp, createRandom, ease, mix, vec } from './math';
@@ -13,14 +13,15 @@ import { createField } from './scene/field';
 import { createGaze } from './scene/gaze';
 import { createGloom, SIP } from './scene/gloom';
 import { createGraph } from './scene/graph';
+import { createHop } from './scene/hop';
 import { createLens } from './scene/lens';
 import { createMood } from './scene/mood';
-import { setTime, share } from './scene/pace';
+import { setTime, share, ticksPassed } from './scene/pace';
 import { createPaint } from './scene/paint';
 import { createPlumage } from './scene/plumage';
 import { createPointer } from './scene/pointer';
 import { createQuality } from './scene/quality';
-import { BACKGROUND, createCamera, createRenderer, createScene, poseCamera } from './scene/stage';
+import { BACKGROUND, createCamera, createRenderer, createScene, isNarrow, poseCamera } from './scene/stage';
 import { createStance, type Ground } from './scene/stance';
 import { createStand, STAND_TOP } from './scene/stand';
 import { createStowaway } from './scene/stowaway';
@@ -40,6 +41,9 @@ const query = new URLSearchParams(location.search);
 const isStill = query.has('still');
 /** Frames between two shadow renders. */
 const SHADOW_EVERY = isSmallScreen ? 2 : 1;
+
+const MOUSE_SECONDS = .8;
+const SECRET_SECONDS = 12;
 
 const canvas = byId<HTMLCanvasElement>('gl');
 const renderer = await createRenderer(canvas, query.has('webgl')); // ?webgl tests the fallback
@@ -90,6 +94,7 @@ const pointer = createPointer(canvas, {
     raycaster.setFromCamera(pointer.aim, camera);
     plumage.ruffle(raycaster.ray);
     mood.click();
+    if (pointsAtCrow(raycaster.ray)) hop.go();
     gloom?.cheer(performance.now() / 1000);
     if (inked.value > .5) paint?.throw(performance.now() / 1000, raycaster);
     if (graph?.group.visible) {
@@ -110,6 +115,7 @@ const pointer = createPointer(canvas, {
 });
 const gaze = createGaze(crow, camera, pointer);
 const mood = createMood();
+const hop = createHop();
 const stance = createStance(crow);
 crow.head.rotation.order = 'YZX';
 crow.group.rotation.order = 'ZXY'; // lean after turning, so it leans the same way whatever it faces
@@ -135,6 +141,21 @@ function updateLens() {
   } else if (!keyHeld && !isStill) lens?.close();
 }
 
+/** Easter egg: whoever watches a mouse through the lens for a moment gets a link to crow.html. */
+const secret = byId('secret');
+let watched = 0, hideSecretAt = 0;
+function rewardMouseHunters(time: number, dt: number) {
+  const mouse = lens && stowaway?.find();
+  if (mouse && lens!.shows(mouse)) {
+    watched += dt;
+    if (watched > MOUSE_SECONDS) {
+      secret.hidden = false;
+      hideSecretAt = time + SECRET_SECONDS;
+    }
+  } else if (watched) watched = Math.max(0, watched - dt);
+  if (!secret.hidden && time > hideSecretAt && document.activeElement !== secret) secret.hidden = true;
+}
+
 function resize() {
   renderer.setSize(viewWidth(), viewHeight(), false);
   camera.aspect = viewWidth() / viewHeight();
@@ -152,7 +173,7 @@ function poseCrow(time: number, pose: Pose, heading: number, assembled: number, 
   const { group, head, eyelids } = crow;
   gloom?.feel(time, pose.gloom * assembled, (1 - mood.asleep) * (1 - dizzy.level));
   const { level: low, sip, sigh } = gloom ?? { level: 0, sip: 0, sigh: 0 };
-  const bodyYaw = gaze.bodyYaw * (1 - sip); // squarely in front of the mug
+  const looking = gaze.bodyYaw * (1 - sip); // squarely in front of the mug
 
   // body: a dizzy one sways in circles over its feet
   const angle = dizzy.phase * .6;
@@ -161,13 +182,19 @@ function poseCrow(time: number, pose: Pose, heading: number, assembled: number, 
   const swayZ = Math.sin(angle) * sway;
   const bob = prefersReducedMotion ? 0 : Math.sin(time * 1.3) * .012 * pose.open;
   const hover = pose.alien * (.6 + (prefersReducedMotion ? 0 : .07 * Math.sin(time * .9)));
-  const height = hover + pose.open * .25 + bob + (mood.hop - mood.crouch - sway * .4) * assembled - low * (.13 + sigh * .05);
-  group.rotation.set(swayZ * .9, heading + bodyYaw, -swayX * .9 - low * (.13 + sigh * .03));
+  const height = hover + pose.open * .25 + bob + (mood.hop + hop.height - mood.crouch - sway * .4) * assembled - low * (.13 + sigh * .05);
+  const tip = (hop.pitch - mood.bow * .2 - mood.heave * .07) * assembled;
+  group.rotation.set(swayZ * .9, heading + looking + hop.body.yaw, -swayX * .9 - low * (.13 + sigh * .03) + tip);
   group.rotation.z = mix(group.rotation.z, SIP.lean, sip);
-  group.position.set(swayX, mix(height, SIP.height, sip), swayZ);
+  // where it has hopped to turns with the platform
+  const { x, z } = hop.body;
+  const hopX = x * Math.cos(heading) + z * Math.sin(heading);
+  const hopZ = z * Math.cos(heading) - x * Math.sin(heading);
+  group.position.set(swayX + hopX, mix(height, SIP.height, sip), swayZ + hopZ);
 
   // head
   const look = mood.head(gaze.head);
+  look.pitch -= tip * .85; // the head stays level while the body tips
   const spin = dizzy.head();
   const sad = gloom?.head(look, time) ?? look;
   look.roll = mix(look.roll, sad.roll, low);
@@ -187,15 +214,16 @@ function poseCrow(time: number, pose: Pose, heading: number, assembled: number, 
   const cos = Math.cos(pointer.yaw), sin = Math.sin(pointer.yaw);
   // the alien crow floats, so its ground does too
   const ground: Ground = (x, z) => hover + mix(STAND_TOP, waymarkerTop(x * cos - z * sin, z * cos + x * sin), pose.splat);
-  const lean = { x: Math.cos(angle - heading) * sway * .8, z: 0 };
-  stance.update({ time, heading, bodyYaw, lean, hop: mood.hop, ground, weight: assembled, snap });
+  const lean = { x: hop.feet.x + Math.cos(angle - heading) * sway * .8, z: hop.feet.z };
+  stance.update({
+    time, heading, bodyYaw: looking + hop.feet.yaw, lean, hop: mood.hop + hop.feetHeight, air: hop.air, ground, weight: assembled, snap,
+  });
 
   plumage.gape(Math.max(mood.beak, dizzy.level * .5, low * clamp(sigh) * .35));
   plumage.fluff(mood.fluff);
+  plumage.balance((hop.wings + mood.bow * .16 + mood.heave * .22) * assembled, (hop.tail - mood.heave * .2) * assembled);
 
   alien?.update(time, pose.alien, { eyesClosed, excited: Math.max(mood.fluff, dizzy.level * .7) });
-  otherworld.value = pose.alien;
-  otherworldTime.value = prefersReducedMotion ? 0 : time;
 
   gloom?.update(time, pose.gloom * assembled, heading);
   dizzy.placeGears(head.getWorldPosition(vec(0, 0)).add(vec(.2, .78)));
@@ -218,10 +246,17 @@ function frame(now: number, snap = false, draws = true) {
   // crow
   pointer.settle();
   const heading = pose.turn + pointer.yaw;
-  gaze.update(time, heading, pose.open, snap);
+  gaze.update(time, heading, hop.body.yaw, pose.open, snap);
   dizzy.update(time);
   const assembled = 1 - ease(clamp(pose.open * 4));
   if (!isStill) mood.update(time, assembled === 1 && dizzy.level === 0 && !pointer.dragging);
+  if (!isStill) {
+    // no hopping while it floats or mopes next to its mug, and the waymarker is small
+    // a narrow screen has no room beside the platform either
+    const room = assembled * (1 - pose.gloom) * (1 - pose.alien) * mix(1, .35, pose.splat);
+    if (mood.bow) hop.wait(time); // it caws standing
+    hop.update(time, gaze.bodyYaw, isNarrow() ? room * .4 : room, room > .25 && mood.asleep === 0 && dizzy.level === 0);
+  }
   poseCrow(time, pose, heading, assembled, snap);
   raycaster.setFromCamera(pointer.aim, camera);
   const hoverRay = pointer.hovers && !pointer.dragging ? raycaster.ray : null;
@@ -240,6 +275,7 @@ function frame(now: number, snap = false, draws = true) {
   stowaway?.update(time, progress, pointer.yaw);
   scene.updateMatrixWorld();
   uploadPieces(pose.paint);
+  setOtherworld(pose.alien, prefersReducedMotion ? 0 : time, crow.group);
   poseCamera(camera, pose);
   graph?.update(time, pose.graph, camera, hoverRay && cursorPixels());
 
@@ -260,6 +296,7 @@ function frame(now: number, snap = false, draws = true) {
   if (!draws) return;
   updateLens();
   lens?.render();
+  rewardMouseHunters(time, ticksPassed() / 60);
 
   // every other frame is enough for the soft shadow, and nothing solid is left once it is all splats
   frames++;

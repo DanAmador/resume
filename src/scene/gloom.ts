@@ -37,6 +37,9 @@ const PUFFS: [number, number, number, number][] = [
   [-.55, -.07, 0, .15], [.56, -.06, .02, .16], [.05, -.04, .2, .21], [-.1, -.05, -.22, .2],
 ];
 
+/** How this chapter turns the base before anyone drags it. The feathers are placed for that. */
+const USUAL_HEADING = -.5;
+
 /** A mug on a steel arm that is bolted to the turntable. The crow has no hands. */
 function createCoffee() {
   const group = new Group();
@@ -106,9 +109,11 @@ export function createGloom({ group: body, head, parts }: Crow) {
 
   // loose feathers, copied from the shortest ones on its wing
   const wing = parts.filter(part => part.community === 'rightWing' && part.isSkin);
+  const shed = new Group(); // turns with the base they lie on
+  group.add(shed);
   const feathers = range(5).map(i => {
     const mesh = createHolder(wing[wing.length - 1 - i * 2].mesh.geometry);
-    group.add(mesh);
+    shed.add(mesh);
     return { mesh, isSkin: true, surface: 'shell' as const, color: SURFACES.shell.color, x: mix(-.75, .85, random()), z: mix(.35, .8, random()), turn: random() * 6 };
   });
   createBatch(feathers, group).draw(crowMaterial('plain')).castShadow = true;
@@ -173,6 +178,7 @@ export function createGloom({ group: body, head, parts }: Crow) {
       cloud.position.set(above.x + .05 * Math.sin(t * .8), 2.62 + (1 - low) * .22 + .03 * Math.sin(t * 1.3), above.z);
       cloud.scale.setScalar(shown * mix(.72, 1, low));
       coffee.group.rotation.y = heading;
+      shed.rotation.y = heading - USUAL_HEADING;
       coffee.group.scale.setScalar(Math.max(.001, shown));
       coffee.steam.forEach((puff, i) => {
         const rise = (t * .38 + i / coffee.steam.length) % 1;

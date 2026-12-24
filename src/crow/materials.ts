@@ -1,11 +1,13 @@
 import {
-  bool, floor, Fn, If, fract, hash, mix, mx_fractal_noise_float, mx_noise_float, normalView, normalWorld, positionView,
-  positionViewDirection, positionWorld, sin, smoothstep, uniform, varying, vec2, vec3, vec4,
+  bool, cameraPosition, cos, exp, floor, Fn, If, fract, hash, mix, mx_noise_float, normalView, normalWorld,
+  positionViewDirection, positionWorld, sin, smoothstep, uniform, varying, vec3, vec4,
 } from 'three/tsl';
 import {
-  BackSide, DoubleSide, MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, type NodeMaterial,
+  BackSide, DoubleSide, Matrix4, MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, type Node,
+  type NodeMaterial, type Object3D,
 } from 'three/webgpu';
 import { isSmallScreen } from '../dom';
+import { vec } from '../math';
 import { screenOutput, toSRGB } from '../screenOutput';
 import { forPieces } from './batch';
 import { inked, inkOutput } from './ink';
@@ -30,32 +32,68 @@ export const cutAway = pastSweep.greaterThanEqual(0);
 const sweepGlow = vec3(1, .62, .2).mul(1.6).mul(smoothstep(0, .09, pastSweep).oneMinus());
 
 /** 0 to 1: how much of the skin is a window onto somewhere else. */
-export const otherworld = uniform(0);
+const otherworld = uniform(0);
 /** Seconds, for the slow drift behind that window. */
-export const otherworldTime = uniform(0);
+const otherworldTime = uniform(0);
+/** From the world to the crow's own space, where that place is. */
+const intoCrow = uniform(new Matrix4());
 
-/** One star at most in each cell of a grid. */
-function stars(cells: number, drift: number, size: number) {
-  // the same for every part, so the sky stays put while the crow moves in front of it
-  const sky = positionView.xy.div(positionView.z).mul(cells).add(vec2(otherworldTime.mul(drift), 0));
-  const cell = floor(sky);
-  const seed = cell.x.add(cell.y.mul(157)).add(20000);
-  const place = vec2(hash(seed), hash(seed.add(.37))).mul(.6).add(.2);
-  const twinkle = sin(otherworldTime.mul(1.7).add(hash(seed.add(.71)).mul(40))).mul(.3).add(.7);
-  return smoothstep(0, size, fract(sky).distance(place)).oneMinus()
-    .mul(smoothstep(.45, 1, hash(seed.add(.53)))).mul(twinkle);
+/** Call once the crow is in place. */
+export function setOtherworld(amount: number, time: number, crow: Object3D) {
+  otherworld.value = amount;
+  otherworldTime.value = time;
+  intoCrow.value.copy(crow.matrixWorld).invert();
 }
 
-/** Stars and a nebula, with green light around every edge. */
+/** The middle of the crow, in its own space. */
+const MIDDLE = uniform(vec(.12, .6));
+
+/**
+ * Stars on a sphere around the crow's middle, seen through its skin. The sphere is a real place, so the stars
+ * shift against the skin and against other spheres as the crow or the camera moves, and grow as it comes closer.
+ * `from` is on the skin and `ray` points inward.
+ */
+function stars(from: Node<'vec3'>, ray: Node<'vec3'>, radius: number, cells: number, drift: number) {
+  const along = from.dot(ray);
+  const far = along.mul(along).sub(from.dot(from)).add(radius * radius).max(0).sqrt().sub(along);
+  const { x, y, z } = from.add(ray.mul(far)).div(radius);
+  const angle = otherworldTime.mul(drift);
+  const sky = vec3(x.mul(cos(angle)).add(z.mul(sin(angle))), y, z.mul(cos(angle)).sub(x.mul(sin(angle)))).mul(cells).toVar();
+  // one star at most in each cell of a grid
+  const cell = floor(sky);
+  const seed = cell.x.add(cell.y.mul(101)).add(cell.z.mul(10201)).add(600000).mul(5).toVar();
+  const random = (i: number) => hash(seed.add(i));
+  const place = vec3(random(0), random(1), random(2)).mul(.56).add(.22);
+  const size = random(3).mul(.14).add(.08);
+  const twinkle = sin(otherworldTime.mul(1.7).add(random(4).mul(40))).mul(.3).add(.7);
+  return smoothstep(0, size, fract(sky).distance(place)).oneMinus().mul(twinkle);
+}
+
+/** Space inside the crow: glowing gas around a bright core, stars at three depths, and green light around every edge. */
 function createOtherworld() {
-  const sky = vec3(positionView.xy.div(positionView.z).mul(9), otherworldTime.mul(.03));
-  const cloud = smoothstep(-.25, .75, mx_fractal_noise_float(sky, 3));
-  const nebula = mix(vec3(.004, .006, .018), vec3(.11, .015, .2), cloud)
-    .add(vec3(0, .11, .09).mul(smoothstep(.1, .8, mx_noise_float(sky.mul(1.7).add(7)))));
-  const light = stars(70, .25, .16).mul(1.4).add(stars(130, .6, .2).mul(.7));
+  const from = intoCrow.mul(vec4(positionWorld, 1)).xyz.sub(MIDDLE).toVar();
+  const eye = intoCrow.mul(vec4(cameraPosition, 1)).xyz.sub(MIDDLE);
+  const ray = from.sub(eye).normalize().toVar();
+
+  // three slices through the same gas, each farther in
+  const gas = (depth: number, scale: number) =>
+    smoothstep(-.1, .6, mx_noise_float(from.add(ray.mul(depth)).mul(scale).add(otherworldTime.mul(.04))));
+  const near = gas(.35, 1.9), middle = gas(1.1, 1.5), far = gas(2.2, 1.1);
+  const missed = from.add(ray.mul(from.dot(ray).negate().max(0))); // where the ray passes closest to the middle
+  const core = exp(missed.dot(missed).mul(-7));
+
+  const light = stars(from, ray, 3, 15, .02).mul(1.3)
+    .add(stars(from, ray, 6, 24, .012).mul(.9))
+    .add(stars(from, ray, 13, 40, .006).mul(.6));
+  const deep = vec3(.004, .006, .018)
+    .add(vec3(.1, .012, .2).mul(far))
+    .add(vec3(0, .07, .075).mul(middle))
+    .add(vec3(.95, .5, .8).mul(light))
+    .add(vec3(.12, .3, .42).mul(light));
   const rim = normalView.dot(positionViewDirection).abs().oneMinus();
-  const edge = vec3(.12, 1, .42).mul(rim.pow(3.2)).mul(.85);
-  return nebula.add(vec3(.85, 1, .92).mul(light)).add(edge);
+  return deep.add(vec3(.26, .07, .42).mul(core))
+    .mul(near.mul(.55).oneMinus()).add(vec3(.02, .006, .045).mul(near)) // the nearest gas dims what is behind it
+    .add(vec3(.12, 1, .42).mul(rim.pow(3.2)).mul(.85));
 }
 
 /** What one piece is made of, the same for all its vertices. See partTable.ts. */

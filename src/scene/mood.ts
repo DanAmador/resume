@@ -48,6 +48,9 @@ export function createMood() {
     hop: 0,
     /** How far the body sinks: asleep, or bracing for a caw. */
     crouch: 0,
+    /** How far it leans into its caws, and the heave of each one. */
+    bow: 0,
+    heave: 0,
     tilt: 0,
 
     caw(count: number) {
@@ -84,9 +87,13 @@ export function createMood() {
 
       const cawTime = time - cawedAt;
       const cawing = cawTime < caws * CAW_SPACING ? bump(cawTime % CAW_SPACING / CAW_LENGTH) : 0;
+      // it bends down before the first caw is out, stays there between them, and then gets up slowly
+      const cawsEnd = (caws - 1) * CAW_SPACING + CAW_LENGTH;
+      mood.bow = caws ? ease(clamp(cawTime / .14)) * ease(clamp((cawsEnd + .45 - cawTime) / .45)) : 0;
+      mood.heave = cawing;
       mood.beak = Math.max(cawing * 1.5, bump(startle) * .7);
       mood.fluff = Math.max(cawing * .9, bump(startle) * 1.3, mood.asleep * (.25 + .2 * breath));
-      mood.crouch = Math.max(mood.asleep * (.13 - .02 * breath), cawing * .05);
+      mood.crouch = Math.max(mood.asleep * (.13 - .02 * breath), mood.bow * .15 + cawing * .06);
 
       if (time > nextBlink + BLINK_SECONDS) nextBlink = time + (Math.random() < .2 ? .12 : between(2, 6));
       mood.eyesClosed = Math.max(bump((time - nextBlink) / BLINK_SECONDS), clamp(sleepiness * 1.6));

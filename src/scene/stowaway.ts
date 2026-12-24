@@ -2,7 +2,7 @@ import { mix, normalView, positionViewDirection, uniform } from 'three/tsl';
 import {
   AdditiveBlending, BoxGeometry, type BufferGeometry, CapsuleGeometry, CatmullRomCurve3, Color, CylinderGeometry, DoubleSide,
   ExtrudeGeometry, Group, LatheGeometry, Mesh, MeshBasicNodeMaterial, type Object3D, Shape, SphereGeometry, TorusGeometry,
-  TubeGeometry, Vector2,
+  TubeGeometry, Vector2, type Vector3,
 } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { prefersReducedMotion } from '../dom';
@@ -51,9 +51,12 @@ const blob = (rx: number, ry: number, rz: number, x = 0, y = 0, z = 0) =>
 const tube = (points: [number, number, number][], radius: number) =>
   new TubeGeometry(new CatmullRomCurve3(points.map(p => vec(...p))), 32, radius, 8);
 
+const MOUSE = 'mouse';
+
 /** Looks along +x, stands on y = 0 and is half a unit long. */
 function createMouse() {
   const group = new Group();
+  group.name = MOUSE;
   const body = put(group, mergeGeometries([
     blob(.17, .11, .1, 0, .13),
     blob(.1, .075, .07, .19, .16),
@@ -260,16 +263,24 @@ export function createStowaway(stand: Object3D, soil: Object3D) {
   const ufo = saucer();
   for (const { group } of Object.values(inStand)) stand.add(group);
   soil.add(ufo.group);
+  const position = vec(0, 0);
+  let chapter = 0;
 
   return {
     /** Add this one to the scene. */
     waymarker: pilgrim.group,
     /** The waymarker is made of splats, so this stands in for it when a ray looks for it. */
     stone: pilgrim.stone,
+    /** Where the mouse of this chapter is, in the world, or null. The Semantra chapter has none. */
+    find(): Vector3 | null {
+      const home = chapter === 4 ? pilgrim : chapter === 5 ? ufo : inStand[chapter];
+      return home?.group.getObjectByName(MOUSE)!.getWorldPosition(position) ?? null;
+    },
+
     /** `progress` is in chapters, `turn` is what the visitor has dragged. */
     update(now: number, progress: number, turn: number) {
       const time = prefersReducedMotion ? 1 : now;
-      const chapter = Math.floor(progress + .4); // swaps halfway through a transition
+      chapter = Math.floor(progress + .4); // swaps halfway through a transition
       for (const [key, hideout] of Object.entries(inStand)) {
         hideout.group.visible = Number(key) === chapter;
         if (hideout.group.visible) hideout.update(time, turn);

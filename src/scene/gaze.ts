@@ -26,8 +26,8 @@ export function createGaze({ group }: Crow, camera: PerspectiveCamera, pointer: 
   const gaze = {
     bodyYaw: 0,
     head: { roll: 0, yaw: -.4, pitch: 0 } as HeadPose,
-    /** `heading` is where the body faces before looking. `snap` skips the easing. */
-    update(time: number, heading: number, open: number, snap: boolean) {
+    /** `heading` is where the body faces before looking, and `turned` how far hopping has turned it since. `snap` skips the easing. */
+    update(time: number, heading: number, turned: number, open: number, snap: boolean) {
       direction.set(pointer.aim.x, pointer.aim.y, .5).unproject(camera).sub(camera.position).normalize();
       toCursor.copy(camera.position)
         .addScaledVector(direction, (CURSOR_PLANE_Z - camera.position.z) / direction.z);
@@ -39,7 +39,8 @@ export function createGaze({ group }: Crow, camera: PerspectiveCamera, pointer: 
       const turn = Math.atan2(-toCursor.z, toCursor.x) - heading;
       const wanted = clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -2.5, 1.2);
       const elevation = Math.atan2(toCursor.y, Math.hypot(toCursor.x, toCursor.z));
-      const nextYaw = clamp(wanted * .68, -1.45, .8) * (1 - .75 * open);
+      // facing away, it looks ahead rather than over its shoulder
+      const nextYaw = clamp(wanted * .68, -1.45, .8) * (1 - .75 * open) * (.5 + .5 * Math.cos(turned));
       const nextPitch = clamp(elevation, -.55, .6) * (1 - .8 * open);
 
       const change = Math.abs(nextYaw - targetYaw) + Math.abs(nextPitch - targetPitch);

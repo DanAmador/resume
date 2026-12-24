@@ -1,7 +1,7 @@
 import { Fn, positionGeometry, screenCoordinate, screenUV, texture, uniform, vec4 } from 'three/tsl';
 import {
   AdditiveBlending, Color, DoubleSide, HalfFloatType, type Material, Mesh, MeshBasicNodeMaterial,
-  NodeMaterial, type Object3D, type PerspectiveCamera, PlaneGeometry, RenderTarget, type Scene, Vector2,
+  NodeMaterial, type Object3D, type PerspectiveCamera, PlaneGeometry, RenderTarget, type Scene, Vector2, Vector3,
   type WebGPURenderer,
 } from 'three/webgpu';
 import { type Crow, INSIDES_LAYER } from '../crow/assembly';
@@ -81,6 +81,7 @@ export function createLens({ renderer, scene, camera, crow, stand, field, hidden
   });
 
   let isOpen = false;
+  const seen = new Vector3();
   let x = 0, y = 0;
 
   function place(nextX: number, nextY: number) {
@@ -153,6 +154,13 @@ export function createLens({ renderer, scene, camera, crow, stand, field, hidden
     /** Moves it to a point on the page, or above the finger that is on it. */
     follow(nextX: number, nextY: number, touch: boolean) {
       place(nextX, nextY - (touch ? TOUCH_LIFT : 0));
+    },
+
+    /** Whether a place in the world is well inside it. */
+    shows(place: Vector3): boolean {
+      if (!isOpen) return false;
+      const { x: px, y: py } = seen.copy(place).project(camera);
+      return Math.hypot((px + 1) / 2 * viewWidth() - x, (1 - py) / 2 * viewHeight() - y) < porthole.radius.value / renderer.getPixelRatio() * .75;
     },
 
     /** An arrow key moves it. Returns whether the key was one. */

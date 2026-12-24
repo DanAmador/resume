@@ -167,6 +167,23 @@ section:last-child { min-height: 100vh; }
   #lens { transition: none; }
 }
 
+/* ---------- easter egg: the link for finding a mouse ---------- */
+
+#secret {
+  position: fixed;
+  z-index: 5;
+  top: 64px;
+  left: 50%;
+  translate: -50%;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 15px;
+  font-weight: 500;
+}
+
 /* ---------- community names in the graph ---------- */
 
 #communities {

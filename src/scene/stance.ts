@@ -62,7 +62,7 @@ export function createStance({ group, legs }: Crow) {
   let lastBodyYaw = 0;
   let stillFor = 0;
 
-  function takeSteps(dt: number, bodyYaw: number, lean: { x: number; z: number }, snap: boolean) {
+  function takeSteps(dt: number, bodyYaw: number, lean: { x: number; z: number }, air: number, snap: boolean) {
     stillFor = Math.abs(bodyYaw - lastBodyYaw) < .002 ? stillFor + dt : 0;
     lastBodyYaw = bodyYaw;
 
@@ -76,6 +76,10 @@ export function createStance({ group, legs }: Crow) {
     const bothDown = feet.every(foot => foot.progress === 1);
     if (snap) {
       feet.forEach((foot, i) => Object.assign(foot, wanted[i], { progress: 1 }));
+    } else if (air) { // both feet hop along with the body
+      feet.forEach((foot, i) => Object.assign(foot, {
+        x: mix(foot.x, wanted[i].x, air), z: mix(foot.z, wanted[i].z, air), yaw: mix(foot.yaw, bodyYaw, air), progress: 1,
+      }));
     } else if (bothDown && errors[worst] > (stillFor > TIDY_AFTER ? TIDY_LIMIT : STRETCH_LIMIT)) {
       const foot = feet[worst];
       foot.progress = 0;
@@ -128,21 +132,22 @@ export function createStance({ group, legs }: Crow) {
     /**
      * Call once the body is in place. `heading` turns with the ground, `bodyYaw` is the body's
      * turn on top of it. `lean` moves the spot the feet aim for, `hop` lifts both off the ground,
-     * and `weight` 0 leaves the legs at rest.
+     * `air` above 0 lets them follow the body through it, and `weight` 0 leaves the legs at rest.
      */
-    update({ time, heading, bodyYaw, lean, hop, ground, weight, snap }: {
+    update({ time, heading, bodyYaw, lean, hop, air = 0, ground, weight, snap }: {
       time: number;
       heading: number;
       bodyYaw: number;
       lean: { x: number; z: number };
       hop: number;
+      air?: number;
       ground: Ground;
       weight: number;
       snap: boolean;
     }) {
       const dt = clamp(time - lastTime, 0, .05);
       lastTime = time;
-      takeSteps(dt, bodyYaw, lean, snap);
+      takeSteps(dt, bodyYaw, lean, air, snap);
       group.updateWorldMatrix(true, false);
       legs.forEach((leg, i) => poseLeg(leg, feet[i], heading, (x, z) => ground(x, z) + hop, weight));
     },
