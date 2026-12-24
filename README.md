@@ -24,7 +24,7 @@ The custom domain is set in the repo under Settings, Pages. Workflow deployments
 | A | `@` | `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153` |
 | CNAME | `www` | `danamador.github.io` |
 
-`camino.drevolan.com` and `alien.drevolan.com` each need their own repo and `CNAME` record, because a Pages site serves one custom domain.
+`camino.drevolan.com` needs its own repo and `CNAME` record, because a Pages site serves one custom domain. `believe.drevolan.com` is a Squarespace forward to the IWanTToBelieve repo's Pages site, and works over http only until it has a certificate.
 
 ## Where things are
 

@@ -4,9 +4,10 @@ import {
   NodeMaterial, type Object3D, type PerspectiveCamera, PlaneGeometry, RenderTarget, type Scene, Vector2,
   type WebGPURenderer,
 } from 'three/webgpu';
-import { INSIDES_LAYER } from '../crow/assembly';
+import { type Crow, INSIDES_LAYER } from '../crow/assembly';
+import { forPieces, isHolder } from '../crow/batch';
 import { sweep } from '../crow/materials';
-import { byId, viewWidth } from '../dom';
+import { byId, viewHeight, viewWidth } from '../dom';
 import { clamp } from '../math';
 import { toSRGB } from '../screenOutput';
 import type { Splats } from '../splats';
@@ -15,9 +16,16 @@ import { isNarrow } from './stage';
 
 export type LensMode = 'xray' | 'wire' | 'normal' | 'splat';
 
+/** The same look for ordinary meshes and for the crow's merged pieces. */
+interface Pair {
+  plain: Material;
+  pieces: Material;
+}
+const pair = (create: () => NodeMaterial): Pair => ({ plain: create(), pieces: forPieces(create()) });
+
 interface View {
   /** Stands in for the material of every mesh, or null to leave them alone. */
-  material: Material | null;
+  material: Pair | null;
   background: Color;
 }
 
@@ -33,15 +41,15 @@ function normals() {
 }
 
 const VIEWS: Record<LensMode, View> = {
-  xray: { material: xray('#7fc4ff', .045), background: new Color('#0b1720') },
+  xray: { material: pair(() => xray('#7fc4ff', .045)), background: new Color('#0b1720') },
   wire: {
-    material: new MeshBasicNodeMaterial({ color: '#131412', wireframe: true, transparent: true, opacity: .32 }),
+    material: pair(() => new MeshBasicNodeMaterial({ color: '#131412', wireframe: true, transparent: true, opacity: .32 })),
     background: new Color('#f2f2ee'),
   },
-  normal: { material: normals(), background: new Color('#8080ff') },
+  normal: { material: pair(normals), background: new Color('#8080ff') },
   splat: { material: null, background: new Color('#e9e9e4') },
 };
-const XRAY_INSIDES = xray('#ffd9a0', .13);
+const XRAY_INSIDES = pair(() => xray('#ffd9a0', .13));
 
 const NAMES: Record<LensMode, string> = { xray: 'X-ray', wire: 'Wireframe', normal: 'Normals', splat: 'Splats' };
 const MODES = Object.keys(NAMES) as LensMode[];
@@ -81,7 +89,7 @@ interface LensOptions {
   renderer: WebGPURenderer;
   scene: Scene;
   camera: PerspectiveCamera;
-  crow: Object3D;
+  crow: Crow;
   stand: Object3D;
   field: Field;
   /** Things the lens leaves out. */
@@ -95,10 +103,11 @@ export function createLens({ renderer, scene, camera, crow, stand, field, hidden
   const label = element.querySelector('span')!;
   const target = new RenderTarget(4, 4, { samples: 4, type: HalfFloatType });
   const porthole = createPorthole(target);
+  porthole.mesh.visible = false;
   scene.add(porthole.mesh);
 
   const meshes: Mesh[] = [];
-  for (const root of [crow, stand, field.soil]) root.traverse(o => { if (o instanceof Mesh) meshes.push(o); });
+  for (const root of [crow.group, stand, field.soil]) root.traverse(o => { if (o instanceof Mesh && !isHolder(o)) meshes.push(o); });
 
   let mode: LensMode = 'splat'; // so the first one is x-ray
   let isOpen = false;
@@ -106,16 +115,16 @@ export function createLens({ renderer, scene, camera, crow, stand, field, hidden
 
   function place(nextX: number, nextY: number) {
     x = clamp(nextX, 30, viewWidth() - 30);
-    y = clamp(nextY, 60, innerHeight - 60);
+    y = clamp(nextY, 60, viewHeight() - 60);
     element.style.translate = `${x}px ${y}px`;
     // keep the label on screen
     element.classList.toggle('label-left', x + element.offsetWidth / 2 + LABEL_WIDTH > viewWidth());
   }
 
   // scene.overrideMaterial won't do: it takes `transparent` from the material it replaces
-  function renderWith(material: Material) {
+  function renderWith({ plain, pieces }: Pair) {
     const originals = meshes.map(m => m.material);
-    for (const m of meshes) m.material = material;
+    for (const m of meshes) m.material = m.userData.isBatch ? pieces : plain;
     renderer.setTransparentSort((a, b) => a.z! - b.z!); // nearest first, so near wires hide far ones
     renderer.render(scene, camera);
     renderer.setTransparentSort(null);
@@ -161,8 +170,8 @@ export function createLens({ renderer, scene, camera, crow, stand, field, hidden
       mode = next;
       label.textContent = NAMES[mode];
       element.classList.add('open');
-      if (isNarrow()) place(viewWidth() * .56, innerHeight * .33);
-      else place(viewWidth() * .765, innerHeight * .42);
+      if (isNarrow()) place(viewWidth() * .56, viewHeight() * .33);
+      else place(viewWidth() * .765, viewHeight() * .42);
     },
 
     close() {
@@ -184,19 +193,20 @@ export function createLens({ renderer, scene, camera, crow, stand, field, hidden
 
     resize() {
       const ratio = renderer.getPixelRatio();
-      target.setSize(viewWidth() * ratio, innerHeight * ratio);
+      target.setSize(viewWidth() * ratio, viewHeight() * ratio);
       if (isOpen) place(x, y);
     },
 
     /** Call before the main render, which shows the result. Leaves the scene's objects as it found them. */
     render() {
+      if (!isOpen && !porthole.mesh.visible) return; // measuring costs a layout
       const radius = element.getBoundingClientRect().width / 2; // follows the animation in style.css
       porthole.mesh.visible = radius > 2;
       if (!porthole.mesh.visible) return;
 
-      const objects = [crow, stand, field.soil, splats.mesh, porthole.mesh, ...hidden];
+      const objects = [crow.group, stand, field.soil, splats.mesh, porthole.mesh, ...hidden];
       const visibility = objects.map(o => o.visible);
-      crow.visible = mode !== 'splat';
+      crow.group.visible = mode !== 'splat';
       stand.visible = stand.visible && mode !== 'xray' && mode !== 'splat';
       field.soil.visible = mode !== 'xray' && mode !== 'splat';
       for (const o of [porthole.mesh, ...hidden]) o.visible = false;

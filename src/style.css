@@ -7,6 +7,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  height: 100lvh; /* stays the same while a phone's toolbar slides away */
   display: block;
   touch-action: pan-y;
   user-select: none;

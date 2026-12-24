@@ -9,6 +9,8 @@ Landing page for Dan Amador (use that name, not a longer one) under the Drevolan
 - Shaders are TSL (`three/tsl`) on `WebGPURenderer`, which falls back to WebGL 2. Don't add GLSL or `onBeforeCompile`. `?webgl` forces the fallback; check both after a shader change.
 - The renderer does no tone mapping or colour conversion. Materials that draw to the screen set `outputNode = screenOutput` (`src/screenOutput.ts`); a new one without it looks too dark.
 - Crow parts are added with `add(geometry, material, explodeDirection, { bone, delay, fixed })`. Geometry is in crow space.
+- Nothing draws parts one by one. `src/crow/partTable.ts` is one texture with the matrix and colour of every piece, uploaded once a frame by `uploadPieces`. `src/crow/batch.ts` merges pieces into one mesh per material, and the outline, the alien's extras and the splats read the same rows. Part meshes are only holders (`createHolder`). A material for merged pieces goes through `forPieces`; it must use `positionGeometry`, because `positionLocal` is already in world space there. Take crow materials from `sharedMaterial`.
+- Phones: `isSmallScreen` in `src/dom.ts` lowers splat, stalk and shadow budgets, `src/scene/quality.ts` lowers the resolution while frames are slow, and shadows and splat sorting skip frames (`SHADOW_EVERY`, `SORT_EVERY`). Use `viewWidth()` and `viewHeight()`, not `innerHeight`: the canvas is `100lvh`, so a sliding toolbar doesn't resize it. `src/scene/warmUp.ts` builds later chapters' shaders in the background, so instance colours must exist from the start.
 - Crow splats belong to a part and use its matrix, so they follow the head and the exploded view.
 - `src/scene/gaze.ts` aims the crow at the cursor. The head takes most of the turn and the body follows slowly. It only gives a look; `poseCrow` in `src/main.ts` blends it with `mood` and `dizzy`.
 - `src/scene/stance.ts` keeps the feet planted with two-bone inverse kinematics and steps when they are left behind. Give it a new `Ground` function when the crow stands on something else. Legs return to rest when the crow comes apart.
@@ -29,8 +31,8 @@ Landing page for Dan Amador (use that name, not a longer one) under the Drevolan
 1. Camino: replace the invented landscape with a real capture. Either write a loader that returns the same `Splat[]` as `createLandscape()`, or use Spark (`@sparkjsdev/spark`) for full `.ply`/`.spz` files. Check its current docs and Three.js version first. Crop and compress captures; aim for a few MB on the landing page and keep the full scenes on camino.drevolan.com.
 2. Mis-Wired chapter: real physics with grab and throw for the crow is still to do.
 3. A CV page and PDF link. An Impressum and privacy page is drafted on the local branch `impressum`; it needs a name and address.
-4. I Want to Believe: TODO link the source in `index.html` once its repo is uploaded, and give `alien.drevolan.com` a DNS record.
-5. Test frame rate on a real phone. Splat and stalk counts are set where `createSplats` and `createField` are called.
+4. I Want to Believe: TODO link the source in `index.html` once its repo is uploaded.
+5. Test frame rate on a real phone, Safari above all. Splat and stalk counts are set where `createSplats` and `createField` are called.
 
 ## Rules
 

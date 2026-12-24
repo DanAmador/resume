@@ -1,5 +1,5 @@
 import {
-  bool, floor, fract, hash, mix, mx_fractal_noise_float, mx_noise_float, normalView, positionView,
+  bool, floor, Fn, If, fract, hash, mix, mx_fractal_noise_float, mx_noise_float, normalView, positionView,
   positionViewDirection, positionWorld, sin, smoothstep, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import { DoubleSide, type MeshPhysicalMaterialParameters, MeshPhysicalNodeMaterial } from 'three/webgpu';
@@ -26,6 +26,7 @@ const MATERIALS = {
 };
 
 export type MaterialName = keyof typeof MATERIALS;
+export const MATERIAL_NAMES = Object.keys(MATERIALS) as MaterialName[];
 
 /** The outside of the bird. Everything else is mechanism. */
 export const isSkin = (name: MaterialName) => name === 'shell' || name === 'feather' || name === 'beak';
@@ -78,19 +79,26 @@ function createOtherworld() {
 }
 
 /** `outputNode` for the skin: it burns away to the other side in patches. */
-const skinOutput = (() => {
-  const patch = mx_noise_float(positionWorld.mul(2.6)).mul(.5).add(.5);
-  const past = otherworld.mul(1.3).sub(.15).sub(patch);
-  const burn = smoothstep(.07, 0, past.abs()).mul(smoothstep(0, .05, otherworld)).mul(smoothstep(.95, 1, otherworld).oneMinus());
-  const window = vec4(toSRGB(createOtherworld().add(vec3(.3, 1, .3).mul(burn))), 1);
-  // some of the real light stays, so the feathers keep their shape
-  return mix(screenOutput, window.add(vec4(screenOutput.rgb.mul(.28), 0)), smoothstep(-.02, .02, past));
+const skinOutput = Fn(() => {
+  const color = vec4(screenOutput).toVar();
+  If(otherworld.greaterThan(.001), () => { // costly, so only where it shows
+    const patch = mx_noise_float(positionWorld.mul(2.6)).mul(.5).add(.5);
+    const past = otherworld.mul(1.3).sub(.15).sub(patch);
+    const burn = smoothstep(.07, 0, past.abs()).mul(smoothstep(0, .05, otherworld)).mul(smoothstep(.95, 1, otherworld).oneMinus());
+    const window = vec4(toSRGB(createOtherworld().add(vec3(.3, 1, .3).mul(burn))), 1);
+    // some of the real light stays, so the feathers keep their shape
+    color.assign(mix(color, window.add(vec4(color.rgb.mul(.28), 0)), smoothstep(-.02, .02, past)));
+  });
+  return color;
 })();
 
-const OUTPUTS = Object.fromEntries((Object.keys(MATERIALS) as MaterialName[]).map(name =>
+const OUTPUTS = Object.fromEntries(MATERIAL_NAMES.map(name =>
   [name, inkOutput(name, isSkin(name) ? skinOutput : screenOutput, isSkin(name))])) as Record<MaterialName, ReturnType<typeof inkOutput>>;
 
-/** A separate copy per part, because each part fades to its own paint colour. */
+/** Before any paint. */
+export const baseColorOf = (name: MaterialName) => MATERIALS[name].color.clone();
+
+/** A new material that takes part in every look: splats, ink and otherworld. */
 export function createMaterial(name: MaterialName): MeshPhysicalNodeMaterial {
   const material = MATERIALS[name].clone();
   material.maskNode = cutAway;

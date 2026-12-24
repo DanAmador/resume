@@ -3,7 +3,7 @@ import {
   PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, WebGPURenderer,
 } from 'three/webgpu';
 import type { Pose } from '../chapters';
-import { viewWidth } from '../dom';
+import { isSmallScreen, viewHeight, viewWidth } from '../dom';
 import { mix } from '../math';
 import { screenColor } from '../screenOutput';
 
@@ -16,7 +16,6 @@ export const isNarrow = () => innerWidth <= NARROW_WIDTH || innerHeight > innerW
 /** WebGPU where the browser has it, otherwise WebGL 2. */
 export async function createRenderer(canvas: HTMLCanvasElement, forceWebGL: boolean): Promise<WebGPURenderer> {
   const renderer = new WebGPURenderer({ canvas, antialias: true, forceWebGL });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.outputColorSpace = LinearSRGBColorSpace; // materials convert for themselves: see screenOutput.ts
@@ -49,7 +48,8 @@ function createSun(): DirectionalLight {
   const sun = new DirectionalLight('#fff', 2.6);
   sun.position.set(3.5, 8, 5);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.setScalar(isSmallScreen ? 1024 : 2048);
+  sun.shadow.autoUpdate = false; // frame() says when
   sun.shadow.radius = 5;
   sun.shadow.bias = -.0006;
   sun.shadow.normalBias = .02;
@@ -57,11 +57,12 @@ function createSun(): DirectionalLight {
   return sun;
 }
 
-export function createScene(renderer: WebGPURenderer): Scene {
+export function createScene(renderer: WebGPURenderer) {
   const scene = new Scene();
   scene.environment = createReflections(renderer);
-  scene.add(createSun());
-  return scene;
+  const sun = createSun();
+  scene.add(sun);
+  return { scene, shadow: sun.shadow };
 }
 
 export const createCamera = () => new PerspectiveCamera(28, 1, .1, 80);
@@ -76,7 +77,7 @@ export function poseCamera(camera: PerspectiveCamera, { open, splat, alien, gloo
   camera.position.set(0, 1 + open * .6 + splat * 2.6 + alien * 8, distance * (1 + alien * .03 + gloom * .13));
   camera.lookAt(0, .42 - splat * .95 - alien * .85 + gloom * .2, 0);
   const offsetX = narrow ? 0 : -width * .2;
-  const offsetY = narrow ? innerHeight * .17 : 0;
-  camera.setViewOffset(width, innerHeight, offsetX, offsetY, width, innerHeight);
+  const offsetY = narrow ? viewHeight() * .17 : 0;
+  camera.setViewOffset(width, viewHeight(), offsetX, offsetY, width, viewHeight());
   camera.updateMatrixWorld();
 }

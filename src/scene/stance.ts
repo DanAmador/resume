@@ -143,7 +143,7 @@ export function createStance({ group, legs }: Crow) {
       const dt = clamp(time - lastTime, 0, .05);
       lastTime = time;
       takeSteps(dt, bodyYaw, lean, snap);
-      group.updateMatrixWorld();
+      group.updateWorldMatrix(true, false);
       legs.forEach((leg, i) => poseLeg(leg, feet[i], heading, (x, z) => ground(x, z) + hop, weight));
     },
   };

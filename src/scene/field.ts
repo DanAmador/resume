@@ -6,7 +6,7 @@ import {
   DoubleSide, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedBufferGeometry, LatheGeometry, Mesh, type Node,
   NodeMaterial, Plane, type Ray, Vector2, Vector4,
 } from 'three/webgpu';
-import { prefersReducedMotion } from '../dom';
+import { isSmallScreen, prefersReducedMotion } from '../dom';
 import { clamp, createRandom, ease, mix as mixNumber, range, vec } from '../math';
 import { standard, toSRGB } from '../screenOutput';
 import { FORMATIONS } from './cropCircles';
@@ -16,7 +16,7 @@ const RADIUS = 4.1;
 const GROUND_Y = -2.95;
 const STALK_HEIGHT = .22;
 const FLAT = 1.47; // radians from upright
-const SEGMENTS = 5;
+const SEGMENTS = isSmallScreen ? 3 : 5;
 
 /** How long a new formation takes to spread, and how long it stays before the next one. */
 const SPREAD_SECONDS = 2.6;

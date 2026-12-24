@@ -3,9 +3,11 @@ import { type Pose, poseAt, scrollProgress } from './chapters';
 import { createCrow } from './crow';
 import { INSIDES_LAYER } from './crow/assembly';
 import { createAlien } from './crow/alien';
+import { paintMaterials } from './crow/batch';
 import { inked } from './crow/ink';
 import { otherworld, otherworldTime, sweep } from './crow/materials';
-import { byId, prefersReducedMotion, viewWidth } from './dom';
+import { uploadPieces } from './crow/partTable';
+import { byId, isSmallScreen, measureView, prefersReducedMotion, viewHeight, viewWidth } from './dom';
 import { clamp, createRandom, ease, mix, vec } from './math';
 import { createDizzy } from './scene/dizzy';
 import { createField } from './scene/field';
@@ -17,9 +19,11 @@ import { createMood } from './scene/mood';
 import { createPaint } from './scene/paint';
 import { createPlumage } from './scene/plumage';
 import { createPointer } from './scene/pointer';
+import { createQuality } from './scene/quality';
 import { BACKGROUND, createCamera, createRenderer, createScene, poseCamera } from './scene/stage';
 import { createStance, type Ground } from './scene/stance';
 import { createStand, STAND_TOP } from './scene/stand';
+import { warmUp } from './scene/warmUp';
 import { createSplats } from './splats';
 import { waymarkerTop } from './splats/landscape';
 
@@ -34,10 +38,13 @@ const query = new URLSearchParams(location.search);
 const isStill = query.has('still');
 const INTRO_DELAY = .5;
 const INTRO_SECONDS = 2.2;
+/** Frames between two shadow renders, and between two sorts of the splats. */
+const SHADOW_EVERY = isSmallScreen ? 2 : 1;
+const SORT_EVERY = isSmallScreen ? 3 : 2;
 
 const canvas = byId<HTMLCanvasElement>('gl');
 const renderer = await createRenderer(canvas, query.has('webgl')); // ?webgl tests the fallback
-const scene = createScene(renderer);
+const { scene, shadow } = createScene(renderer);
 const camera = createCamera();
 camera.layers.enable(INSIDES_LAYER);
 
@@ -49,11 +56,11 @@ const paint = createPaint(crow, stand.group);
 const graph = createGraph(crow);
 const dizzy = createDizzy();
 const gloom = createGloom(crow);
-const isSmallScreen = Math.min(innerWidth, innerHeight) < 600;
-const field = createField(isSmallScreen ? 30000 : 80000);
+const field = createField(isSmallScreen ? 24000 : 80000);
 const splats = createSplats(crow.parts, [
   { sources: alien.solids, count: isSmallScreen ? 2500 : 5000 },
-], random, isSmallScreen ? { crow: 26000, landscape: 22000 } : { crow: 52000, landscape: 45000 });
+], random, isSmallScreen ? { crow: 20000, landscape: 18000 } : { crow: 52000, landscape: 45000 });
+scene.matrixWorldAutoUpdate = false; // frame() does it once, and the lens needs no second time
 scene.add(crow.group, splats.mesh, stand.group, field.group, gloom.group, dizzy.gears);
 
 const raycaster = new Raycaster();
@@ -65,7 +72,7 @@ function pointsAtCrow(ray: Ray): boolean {
   return crow.parts.some(({ mesh }) => ray.distanceSqToPoint(mesh.getWorldPosition(position)) < .05);
 }
 
-const cursorPixels = () => ({ x: (pointer.aim.x + 1) / 2 * viewWidth(), y: (1 - pointer.aim.y) / 2 * innerHeight });
+const cursorPixels = () => ({ x: (pointer.aim.x + 1) / 2 * viewWidth(), y: (1 - pointer.aim.y) / 2 * viewHeight() });
 
 const pointer = createPointer(canvas, {
   onTap() {
@@ -96,7 +103,7 @@ const stance = createStance(crow);
 crow.head.rotation.order = 'YZX';
 crow.group.rotation.order = 'ZXY'; // lean after turning, so it leans the same way whatever it faces
 const lens = createLens({
-  renderer, scene, camera, splats, stand: stand.group, crow: crow.group, field,
+  renderer, scene, camera, splats, stand: stand.group, crow, field,
   hidden: [...graph.extras, gloom.group, dizzy.gears, ...paint.outlines],
 });
 
@@ -122,13 +129,15 @@ function updateLens() {
 }
 
 function resize() {
-  renderer.setSize(viewWidth(), innerHeight, false);
-  camera.aspect = viewWidth() / innerHeight;
+  renderer.setSize(viewWidth(), viewHeight(), false);
+  camera.aspect = viewWidth() / viewHeight();
   lens.resize();
 }
-addEventListener('resize', resize);
-resize();
+measureView(canvas);
+const quality = createQuality(renderer, resize);
+addEventListener('resize', () => { if (measureView(canvas)) resize(); });
 
+let frames = 0;
 let progress = 0;
 let startedAt: number | null = null;
 
@@ -187,7 +196,6 @@ function poseCrow(time: number, pose: Pose, heading: number, assembled: number, 
   otherworld.value = pose.alien;
   otherworldTime.value = prefersReducedMotion ? 0 : time;
 
-  group.updateMatrixWorld();
   gloom.update(time, pose.gloom * assembled, heading);
   dizzy.placeGears(head.getWorldPosition(vec(0, 0)).add(vec(.2, .78)));
 }
@@ -221,18 +229,25 @@ function frame(now: number, snap = false) {
   stand.update(pose, heading);
   field.update(time, pose.alien, pointer.yaw, hoverRay, snap);
   scene.updateMatrixWorld();
+  uploadPieces(pose.paint);
+  paintMaterials(pose.paint);
   poseCamera(camera, pose);
   graph.update(time, pose.graph, camera, hoverRay && cursorPixels());
 
   splats.uniforms.time.value = prefersReducedMotion ? 0 : time;
   splats.uniforms.land.value = pose.splat;
   splats.uniforms.landTurn.value = pointer.yaw;
-  if (showSplats || lens.needsSplats()) splats.update(camera, pose.paint, pose.splat > .02);
+  if (showSplats || lens.needsSplats()) splats.update(camera, pose.splat > .02, snap ? 1 : SORT_EVERY);
   crow.group.visible = wipe < .999;
+  for (const mesh of crow.solids) mesh.visible = pose.graph < .98; // by then every part is inside its node
   splats.mesh.visible = showSplats;
 
   updateLens();
   lens.render();
+
+  // every other frame is enough for the soft shadow, and nothing solid is left once it is all splats
+  frames++;
+  shadow.needsUpdate = snap || (crow.group.visible && frames % SHADOW_EVERY === 0) || frames < 3;
   scene.background = BACKGROUND;
   renderer.render(scene, camera);
 }
@@ -250,7 +265,13 @@ if (isStill) {
     return crow.parts.length;
   };
 } else {
-  renderer.setAnimationLoop(time => frame(time));
+  renderer.setAnimationLoop(time => {
+    quality.watch(time);
+    frame(time);
+  });
+  setTimeout(() => void warmUp(renderer, scene, camera, [
+    ...gloom.group.children, graph.group, crow.outline, ...alien.meshes, field.soil, field.wheat,
+  ]), (INTRO_DELAY + INTRO_SECONDS) * 1000);
 }
 
 const status = byId('fail');

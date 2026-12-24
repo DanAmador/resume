@@ -1,6 +1,6 @@
 import type { Vector3 } from 'three/webgpu';
-import type { Part } from '../crow/assembly';
 import type { PlateInfo } from '../crow/geometry';
+import { type Piece, rowOf } from '../crow/partTable';
 import { mix, type Random, vec } from '../math';
 import { color, type Splat } from './cloud';
 
@@ -24,10 +24,7 @@ function rimShade({ nu, nv }: PlateInfo, triangle: number): number {
   return j === 0 || j === nv - 1 || i >= nu - 1 ? .32 : 1.12;
 }
 
-/** Anything with a surface to sample and a matrix to follow. */
-export type SplatSource = Pick<Part, 'mesh' | 'isSkin'>;
-
-function collectTriangles(parts: SplatSource[]): Triangle[] {
+function collectTriangles(parts: Piece[]): Triangle[] {
   const triangles: Triangle[] = [];
   let cumulative = 0;
   parts.forEach(({ mesh, isSkin }, part) => {
@@ -52,7 +49,7 @@ function collectTriangles(parts: SplatSource[]): Triangle[] {
 }
 
 /** Spreads splats evenly over the crow's surface. Each belongs to a part and moves with it. */
-export function sampleCrow(parts: SplatSource[], count: number, random: Random): Splat[] {
+export function sampleCrow(parts: Piece[], count: number, random: Random): Splat[] {
   const triangles = collectTriangles(parts);
   const total = triangles[triangles.length - 1].cumulative;
   const baseSize = Math.sqrt(total / count) * .86;
@@ -76,7 +73,7 @@ export function sampleCrow(parts: SplatSource[], count: number, random: Random):
       sizeU: size * (isPlate ? 1.35 : .8),
       sizeV: size * (isPlate ? .6 : .8),
       color: color('#fff').multiplyScalar(mix(.7, 1.3, random()) * shade * partShade),
-      part,
+      part: rowOf(parts[part]),
       random: random(),
     });
   }

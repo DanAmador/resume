@@ -1,12 +1,12 @@
 import {
-  attribute, distance, dot, Fn, fract, If, Loop, max, mix, mx_noise_float, normalize, normalLocal, normalWorld, positionLocal,
+  attribute, distance, dot, Fn, fract, If, Loop, max, mix, mx_noise_float, normalize, normalGeometry, normalWorld, positionLocal,
   cameraPosition, positionWorld, screenCoordinate, select, smoothstep, uniform, uniformArray, vec2, vec3, vec4,
 } from 'three/tsl';
 import {
   BackSide, type BufferGeometry, Color, Float32BufferAttribute, Mesh, MeshBasicNodeMaterial, type Node, Vector4,
 } from 'three/webgpu';
 import { range } from '../math';
-import { screenOutput, toSRGB } from '../screenOutput';
+import { pixelRatio, screenOutput, toSRGB } from '../screenOutput';
 import type { MaterialName } from './materials';
 
 // The look of Mis-Wired: a black and white world with ink outlines, which gets covered in flat paint.
@@ -26,8 +26,7 @@ const paintNodes = uniformArray(PAINTS, 'color');
 
 /** Comic dots: 0 in the middle of each dot, 1 in the corners between them. */
 const dots = (() => {
-  const pitch = 5 * Math.min(devicePixelRatio, 2);
-  const p = screenCoordinate.xy.div(pitch);
+  const p = screenCoordinate.xy.div(pixelRatio.mul(5));
   const turned = vec2(p.x.add(p.y), p.y.sub(p.x)).mul(.7071);
   return fract(turned).sub(.5).length().mul(1.4142);
 })();
@@ -73,15 +72,17 @@ export const inkOutput = (name: MaterialName, base: Node<'vec4'>, takesPaint: bo
     const flat = FLAT[name];
     const shaded = (paint: Node<'vec3'>) => mix(paint.mul(mix(.62, 1.08, lit)), vec3(1), bright.mul(.85));
     if (flat) color.assign(shaded(vec3(flat.r, flat.g, flat.b)));
-    if (name === 'glass') color.assign(select(normalLocal.z.abs().greaterThan(.8), vec3(.005), color)); // a pupil
+    if (name === 'glass') color.assign(select(normalGeometry.z.abs().greaterThan(.8), vec3(.005), color)); // a pupil
     if (takesPaint) {
       const rest = attribute<'vec3'>('rest', 'vec3');
       const ragged = mx_noise_float(rest.mul(5.5)).mul(.17).add(mx_noise_float(rest.mul(13)).mul(.09)).toVar();
       Loop(SPLATTERS, ({ i }) => {
         const splatter = splatterNodes.element(i) as unknown as Node<'vec4'>;
         const inside = splatter.w.sub(distance(rest, splatter.xyz)).add(ragged.mul(smoothstep(0, .2, splatter.w)));
-        const cover = dotted(smoothstep(-.02, .13, inside)).mul(smoothstep(0, .02, splatter.w));
-        color.assign(mix(color, shaded(paintNodes.element(i.mod(PAINTS.length)) as unknown as Node<'vec3'>), cover));
+        If(inside.greaterThan(-.02).and(splatter.w.greaterThan(0)), () => {
+          const cover = dotted(smoothstep(-.02, .13, inside)).mul(smoothstep(0, .02, splatter.w));
+          color.assign(mix(color, shaded(paintNodes.element(i.mod(PAINTS.length)) as unknown as Node<'vec3'>), cover));
+        });
       });
     }
     result.assign(withInk(base, vec4(toSRGB(color), 1)));
@@ -113,14 +114,19 @@ export const spilledOutput = (() => {
   return vec4(color, screenOutput.a);
 })();
 
-export const outlineMaterial = (() => {
+/** `positionNode` that thickens a shape as the ink comes in. Needs addSwell(). */
+export const swollen = positionLocal.add(attribute<'vec3'>('swell', 'vec3').mul(inked.mul(.021)));
+
+/** batch.ts gives the crow's its own positions; the rest use standOutline. */
+export const outlineMaterial = new MeshBasicNodeMaterial({ color: '#050506', side: BackSide });
+const standOutline = (() => {
   const material = new MeshBasicNodeMaterial({ color: '#050506', side: BackSide });
-  material.positionNode = positionLocal.add(attribute<'vec3'>('swell', 'vec3').mul(inked.mul(.021)));
+  material.positionNode = swollen;
   return material;
 })();
 
 /** Adds the direction each corner moves to thicken the shape, the same for all vertices that share it. */
-function addSwell(geometry: BufferGeometry) {
+export function addSwell(geometry: BufferGeometry) {
   const { position, normal } = geometry.attributes;
   const sums = new Map<string, number[]>();
   const keys = range(position.count).map(i =>
@@ -142,7 +148,7 @@ function addSwell(geometry: BufferGeometry) {
 /** A black shell around a mesh that shows only past its edges. */
 export function createOutline(mesh: Mesh): Mesh {
   if (!mesh.geometry.attributes.swell) addSwell(mesh.geometry);
-  const outline = new Mesh(mesh.geometry, outlineMaterial);
+  const outline = new Mesh(mesh.geometry, standOutline);
   outline.visible = false;
   mesh.add(outline);
   return outline;

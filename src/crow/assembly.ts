@@ -1,7 +1,8 @@
-import { type BufferGeometry, type Color, Group, Mesh, type MeshPhysicalNodeMaterial, type Vector3 } from 'three/webgpu';
+import { type BufferGeometry, type Color, Group, type Mesh, type Vector3 } from 'three/webgpu';
 import { type Random, vec } from '../math';
+import { type BatchPiece, createHolder, sharedMaterial } from './batch';
 import { PAINTS } from './ink';
-import { createMaterial, isSkin, type MaterialName } from './materials';
+import { baseColorOf, isSkin, type MaterialName } from './materials';
 
 export const NECK = vec(.95, 1.62);
 
@@ -17,17 +18,13 @@ export interface Bone {
 /** A region of the anatomy, and a community in the graph. */
 export type Community = 'head' | 'body' | 'skeleton' | 'drive' | 'leftWing' | 'rightWing' | 'tail' | 'legs';
 
-export interface Part {
+export interface Part extends BatchPiece {
   community: Community;
-  mesh: Mesh<BufferGeometry, MeshPhysicalNodeMaterial>;
-  isSkin: boolean;
   /** Can be raised by the cursor or a ripple. */
   lifts: boolean;
   /** Is raised when the crow fluffs up. */
   fluffs: boolean;
   isJaw: boolean;
-  /** Moves with a bone, so it is never hidden inside the body. */
-  onBone: boolean;
   /** Resting position inside its parent (the crow or a bone). */
   home: Vector3;
   /** Resting position in crow space. */
@@ -38,8 +35,6 @@ export interface Part {
   /** 0 leaves first; higher values leave later. */
   delay: number;
   baseColor: Color;
-  baseMetalness: number;
-  baseIridescence: number;
   paint: Color;
   spinAxis: Vector3;
   spin: number;
@@ -77,6 +72,10 @@ export interface Crow {
   eyelids: Group[];
   legs: Leg[];
   parts: Part[];
+  /** What draws the parts: a mesh per material. */
+  solids: Mesh[];
+  /** The black shell around every part, for the ink look. */
+  outline: Mesh;
 }
 
 export interface Assembly {
@@ -109,11 +108,9 @@ export function createAssembly(random: Random): Assembly {
     geometry.setAttribute('rest', geometry.attributes.position.clone()); // where paint sticks
     geometry.translate(-center.x, -center.y, -center.z);
 
-    const material = createMaterial(materialName);
-    const mesh = new Mesh(geometry, material);
-    mesh.castShadow = mesh.receiveShadow = true;
+    const mesh = createHolder(geometry);
+    const baseColor = baseColorOf(materialName);
     const skin = isSkin(materialName);
-    if (!skin) mesh.layers.set(INSIDES_LAYER);
 
     const home = center.clone();
     if (bone) home.sub(bone.rest);
@@ -123,19 +120,19 @@ export function createAssembly(random: Random): Assembly {
     parts.push({
       community: current,
       mesh,
+      drawnWith: sharedMaterial(materialName),
+      outlined: skin || !!bone,
+      color: baseColor.clone(),
       isSkin: skin,
       lifts: skin && !fixed,
       fluffs: skin && !fixed && materialName !== 'beak',
       isJaw,
-      onBone: !!bone,
       home,
       center,
       explode,
       outward: explode.clone().normalize(),
       delay,
-      baseColor: material.color.clone(),
-      baseMetalness: material.metalness,
-      baseIridescence: material.iridescence,
+      baseColor,
       paint: PAINTS[parts.length % PAINTS.length],
       spinAxis: vec(random() - .5, random() - .5, random() - .5).normalize(),
       spin: random() * 2 - 1,

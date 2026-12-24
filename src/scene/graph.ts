@@ -5,7 +5,7 @@ import {
 } from 'three/webgpu';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import type { Community, Crow } from '../crow/assembly';
-import { byId, prefersReducedMotion, viewWidth } from '../dom';
+import { byId, prefersReducedMotion, viewHeight, viewWidth } from '../dom';
 import { clamp, createRandom, ease, mix, range, vec } from '../math';
 import { toSRGB } from '../screenOutput';
 
@@ -137,9 +137,10 @@ export function createGraph(crow: Crow) {
   const group = new Group();
   const flat = new MeshBasicNodeMaterial({ side: DoubleSide });
   flat.outputNode = vec4(toSRGB(output.rgb), 1);
-  const nodes = new InstancedMesh(new SphereGeometry(1, 18, 12), flat, parts.length);
+  const nodes = new InstancedMesh(new SphereGeometry(1, 14, 9), flat, parts.length);
   nodes.frustumCulled = false;
   nodes.instanceMatrix.setUsage(DynamicDrawUsage);
+  for (const i of range(parts.length)) nodes.setColorAt(i, BACKGROUND); // warmUp() builds the shader before the first update
   group.add(nodes);
   const sizes = neighbours.map(({ length }) => .036 + .016 * Math.sqrt(length));
 
@@ -175,6 +176,7 @@ export function createGraph(crow: Crow) {
 
   const now = parts.map(() => vec(0, 0));
   const matrix = new Matrix4();
+  const toBody = new Matrix4();
   const tint = new Color();
   const projected = vec(0, 0);
   let hovered = -1;
@@ -186,7 +188,7 @@ export function createGraph(crow: Crow) {
     let best = -1, bestDistance = HOVER_DISTANCE;
     now.forEach((point, i) => {
       projected.copy(point).applyMatrix4(body.matrixWorld).project(camera);
-      const distance = Math.hypot((projected.x + 1) / 2 * viewWidth() - x, (1 - projected.y) / 2 * innerHeight - y);
+      const distance = Math.hypot((projected.x + 1) / 2 * viewWidth() - x, (1 - projected.y) / 2 * viewHeight() - y);
       if (distance < bestDistance) {
         best = i;
         bestDistance = distance;
@@ -224,8 +226,9 @@ export function createGraph(crow: Crow) {
       if (!group.visible) return;
 
       const gathered = ease(clamp(amount * 1.2 - .1));
+      toBody.copy(body.matrixWorld).invert();
       parts.forEach(({ mesh }, i) => {
-        body.worldToLocal(mesh.getWorldPosition(now[i])).lerp(layout[i], gathered);
+        now[i].setFromMatrixPosition(mesh.matrixWorld).applyMatrix4(toBody).lerp(layout[i], gathered);
         if (prefersReducedMotion) return;
         now[i].x += Math.sin(time * .7 + i) * .018 * gathered;
         now[i].y += Math.cos(time * .6 + i * 1.7) * .018 * gathered;
@@ -238,7 +241,7 @@ export function createGraph(crow: Crow) {
         entry.territory.opacity.value = ease(clamp(amount * 3 - 2)) * (focused === i ? .3 : .17) * entry.focus;
         projected.copy(entry.anchor).applyMatrix4(body.matrixWorld).project(camera);
         entry.element.style.translate =
-          `${(projected.x + 1) / 2 * viewWidth()}px ${(1 - projected.y) / 2 * innerHeight}px`;
+          `${(projected.x + 1) / 2 * viewWidth()}px ${(1 - projected.y) / 2 * viewHeight()}px`;
         entry.element.style.opacity = String(entry.focus);
       });
 

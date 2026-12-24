@@ -19,10 +19,10 @@ const FIRST: [number, number, number, number][] = [
 const splat = (t: number) => t >= 1 ? 1 : 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
 /** The Mis-Wired chapter: ink outlines, and paint that every click adds to. */
-export function createPaint({ parts }: Crow, stand: Object3D) {
+export function createPaint({ parts, outline }: Crow, stand: Object3D) {
   const skins = parts.filter(part => part.isSkin);
   const partOf = new Map<Object3D, (typeof parts)[number]>(skins.map(part => [part.mesh, part]));
-  const outlines = parts.filter(part => part.isSkin || part.onBone).map(part => createOutline(part.mesh));
+  const outlines: Mesh[] = [outline];
   const standMeshes: Mesh[] = [];
   stand.traverse(o => { if (o.userData.outlined) standMeshes.push(o as Mesh); });
   outlines.push(...standMeshes.map(createOutline));

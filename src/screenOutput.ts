@@ -1,4 +1,4 @@
-import { output, toneMapping, vec4, workingToColorSpace } from 'three/tsl';
+import { output, toneMapping, uniform, vec4, workingToColorSpace } from 'three/tsl';
 import {
   ACESFilmicToneMapping, Color, type MeshStandardMaterialParameters, MeshStandardNodeMaterial, type Node, SRGBColorSpace,
 } from 'three/webgpu';
@@ -7,6 +7,9 @@ const EXPOSURE = 1.05;
 
 // The renderer writes colours as they are, and each material converts its own. That way soft
 // splats blend in sRGB, and flat colours such as the background skip tone mapping.
+
+/** Canvas pixels per CSS pixel. quality.ts lowers it on slow devices. */
+export const pixelRatio = uniform(1);
 
 /** Linear colour to what the canvas expects. */
 export const toSRGB = (color: Node<'vec3'>) => workingToColorSpace(vec4(color, 1), SRGBColorSpace).rgb;

@@ -21,7 +21,7 @@ export function createPlumage({ parts }: Crow, nodes: Vector3[]) {
   function targetLift(part: Part, rippleAge: number, hoverRay: Ray | null): number {
     const rippling = rippleAge < RIPPLE_SECONDS;
     if (!part.lifts || prefersReducedMotion || !(hoverRay || rippling)) return 0;
-    part.mesh.getWorldPosition(position);
+    position.setFromMatrixPosition(part.mesh.matrixWorld); // from the last frame, which is close enough
     const hover = hoverRay ? Math.exp(-hoverRay.distanceSqToPoint(position) / .11) : 0;
     if (!rippling) return hover;
     const fromFront = position.distanceTo(ripple.origin) - rippleAge * RIPPLE_SPEED;
@@ -88,10 +88,7 @@ export function createPlumage({ parts }: Crow, nodes: Vector3[]) {
           mesh.position.y -= caw * .1;
         }
 
-        const { material } = mesh;
-        material.color.copy(part.baseColor).lerp(part.paint, paint * .92);
-        material.metalness = mix(part.baseMetalness, .05, paint);
-        material.iridescence = part.baseIridescence * (1 - paint);
+        part.color.copy(part.baseColor).lerp(part.paint, paint * .92);
       });
     },
   };

@@ -30,7 +30,7 @@ export function createGaze({ group }: Crow, camera: PerspectiveCamera, pointer: 
       direction.set(pointer.aim.x, pointer.aim.y, .5).unproject(camera).sub(camera.position).normalize();
       toCursor.copy(camera.position)
         .addScaledVector(direction, (CURSOR_PLANE_Z - camera.position.z) / direction.z);
-      group.updateMatrixWorld();
+      group.updateWorldMatrix(true, false);
       group.localToWorld(eyes.copy(NECK)).y += .35;
       toCursor.sub(eyes);
 

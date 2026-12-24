@@ -5,6 +5,7 @@ import {
 } from 'three/tsl';
 import { type DataTexture, DoubleSide, type Node, NodeMaterial } from 'three/webgpu';
 import { sweep } from '../crow/materials';
+import { pieceTexel } from '../crow/partTable';
 import { toSRGB } from '../screenOutput';
 
 type Float = Node<'float'>;
@@ -50,10 +51,9 @@ const shadeLandscape = (normal: Vec3, tint: Vec3) =>
   tint.mul(max(dot(normalize(normal), normalize(vec3(.35, .8, .5))), 0).mul(.62).add(.72));
 
 /**
- * `splatData` has four texels a splat: see packSplats(). `partData` has five a part:
- * the matrix columns, then the colour with 1 in alpha for plain skin.
+ * `splatData` has four texels a splat: see packSplats().
  */
-export function createSplatMaterial(splatData: DataTexture, partData: DataTexture): NodeMaterial {
+export function createSplatMaterial(splatData: DataTexture): NodeMaterial {
   const width = splatData.image.width;
   const vCorner = varyingProperty('vec2', 'vCorner');
   const vColor = varyingProperty('vec3', 'vColor');
@@ -79,7 +79,7 @@ export function createSplatMaterial(splatData: DataTexture, partData: DataTextur
 
     If(positionPart.w.greaterThanEqual(0), () => {
       const part = int(positionPart.w.add(.5));
-      const partTexel = (i: number) => textureLoad(partData, ivec2(int(i), part));
+      const partTexel = (i: number) => pieceTexel(i, part);
       const matrix = mat4(partTexel(0), partTexel(1), partTexel(2), partTexel(3)).toVar();
       position.assign(matrix.mul(vec4(position, 1)).xyz);
       tangent.assign(matrix.mul(vec4(tangent, 0)).xyz);

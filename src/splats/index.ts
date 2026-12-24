@@ -2,15 +2,15 @@ import {
   DataTexture, DynamicDrawUsage, Float32BufferAttribute, FloatType, InstancedBufferAttribute,
   InstancedBufferGeometry, Mesh, type PerspectiveCamera, RGBAFormat,
 } from 'three/webgpu';
+import { allPieces, type Piece } from '../crow/partTable';
 import type { Random } from '../math';
 import type { Splat } from './cloud';
 import { createLandscape } from './landscape';
 import { createSplatMaterial, splatUniforms } from './material';
-import { sampleCrow, type SplatSource } from './sampleCrow';
+import { sampleCrow } from './sampleCrow';
 
 const DATA_WIDTH = 1024;
 const FLOATS_PER_SPLAT = 16;
-const FLOATS_PER_PART = 20;
 const DEPTH_BINS = 8192;
 
 function floatTexture(data: Float32Array<ArrayBuffer>, width: number, height: number): DataTexture {
@@ -35,7 +35,7 @@ function packSplats(splats: Splat[]): DataTexture {
 }
 
 /** Orders splats back to front with a counting sort on view depth. */
-function createDepthSorter(splats: Splat[], parts: SplatSource[], order: Float32Array) {
+function createDepthSorter(splats: Splat[], order: Float32Array) {
   // flat arrays, because this runs over every splat on every frame
   const px = Float32Array.from(splats, s => s.position.x);
   const py = Float32Array.from(splats, s => s.position.y);
@@ -45,7 +45,7 @@ function createDepthSorter(splats: Splat[], parts: SplatSource[], order: Float32
   const bins = new Uint32Array(DEPTH_BINS + 1);
 
   return (camera: PerspectiveCamera, count: number, landscapeTurn: number) => {
-    const matrices = parts.map(p => p.mesh.matrixWorld.elements);
+    const matrices = allPieces.map(p => p.mesh.matrixWorld.elements);
     const view = camera.matrixWorldInverse.elements;
     const a = view[2], b = view[6], c = view[10], d = view[14];
     // the view direction as the turned landscape sees it, which saves turning every splat
@@ -81,23 +81,15 @@ export type Splats = ReturnType<typeof createSplats>;
 
 /** A small Gaussian splat renderer, and the clouds it draws. `extras` are what the crow turns into. */
 export function createSplats(
-  crow: SplatSource[], extras: { sources: SplatSource[]; count: number }[], random: Random,
+  crow: Piece[], extras: { sources: Piece[]; count: number }[], random: Random,
   budget: { crow: number; landscape: number },
 ) {
-  const parts = [...crow];
   const crowSplats = sampleCrow(crow, budget.crow, random);
   const landscape = createLandscape(budget.landscape, random);
   for (const { sources, count } of extras) {
-    for (const splat of sampleCrow(sources, count, random)) {
-      splat.part += parts.length;
-      crowSplats.push(splat);
-    }
-    parts.push(...sources);
+    crowSplats.push(...sampleCrow(sources, count, random));
   }
   const splats = [...crowSplats, ...landscape];
-
-  const partData = new Float32Array(parts.length * FLOATS_PER_PART);
-  const partTexture = floatTexture(partData, FLOATS_PER_PART / 4, parts.length);
 
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
@@ -106,26 +98,24 @@ export function createSplats(
   const orderAttribute = new InstancedBufferAttribute(order, 1).setUsage(DynamicDrawUsage);
   geometry.setAttribute('splatIndex', orderAttribute);
 
-  const mesh = new Mesh(geometry, createSplatMaterial(packSplats(splats), partTexture));
+  const mesh = new Mesh(geometry, createSplatMaterial(packSplats(splats)));
   mesh.frustumCulled = false;
   mesh.renderOrder = 5;
   mesh.visible = false;
 
-  const sortByDepth = createDepthSorter(splats, parts, order);
+  const sortByDepth = createDepthSorter(splats, order);
+  let sortedCount = 0;
+  let age = 0;
 
   return {
     mesh,
     uniforms: splatUniforms,
-    /** Call after the crow and camera have moved. `paint` is 0 to 1. */
-    update(camera: PerspectiveCamera, paint: number, withLandscape: boolean) {
-      parts.forEach(({ mesh: { matrixWorld, material }, isSkin }, i) => {
-        const { r, g, b } = material.color;
-        partData.set(matrixWorld.elements, i * FLOATS_PER_PART);
-        partData.set([r, g, b, isSkin ? 1 - paint : 0], i * FLOATS_PER_PART + 16);
-      });
-      partTexture.needsUpdate = true;
-
+    /** Call after the crow and camera have moved. Sorts only every `every` frames, because the order hardly changes. */
+    update(camera: PerspectiveCamera, withLandscape: boolean, every: number) {
       const count = withLandscape ? splats.length : crowSplats.length;
+      if (count === sortedCount && ++age < every) return;
+      age = 0;
+      sortedCount = count;
       sortByDepth(camera, count, splatUniforms.landTurn.value);
       orderAttribute.needsUpdate = true;
       geometry.instanceCount = count;

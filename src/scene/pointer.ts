@@ -1,5 +1,5 @@
 import { Vector2 } from 'three/webgpu';
-import { viewWidth } from '../dom';
+import { viewHeight, viewWidth } from '../dom';
 
 const TAP_DISTANCE = 6;
 const HOLD_MS = 220;
@@ -99,7 +99,7 @@ export function createPointer(
   const detectCircles = createCircleDetector(onCircles);
   const aim = (event: PointerEvent) => {
     detectCircles(event);
-    pointer.aim.set(event.clientX / viewWidth() * 2 - 1, 1 - event.clientY / innerHeight * 2);
+    pointer.aim.set(event.clientX / viewWidth() * 2 - 1, 1 - event.clientY / viewHeight() * 2);
     pointer.touch = event.pointerType === 'touch';
     pointer.hovers = event.pointerType === 'mouse';
   };

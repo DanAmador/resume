@@ -2,9 +2,11 @@ import {
   CatmullRomCurve3, CylinderGeometry, Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, SphereGeometry, TorusGeometry,
   TubeGeometry, Vector2,
 } from 'three/webgpu';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { type Crow, NECK } from '../crow/assembly';
 import { torso } from '../crow/body';
 import { plate } from '../crow/geometry';
+import { createMaterial } from '../crow/materials';
 import { prefersReducedMotion } from '../dom';
 import { clamp, createRandom, ease, mix, range, vec } from '../math';
 import { standard } from '../screenOutput';
@@ -74,12 +76,8 @@ export function createGloom({ group: body, head, parts }: Crow) {
 
   const cloud = new Group();
   const fluff = standard({ color: '#6d7278', roughness: 1 });
-  for (const [x, y, z, radius] of PUFFS) {
-    const puff = new Mesh(new SphereGeometry(radius, 24, 16), fluff);
-    puff.position.set(x, y, z);
-    puff.scale.y = .85;
-    cloud.add(puff);
-  }
+  cloud.add(new Mesh(mergeGeometries(PUFFS.map(([x, y, z, radius]) =>
+    new SphereGeometry(radius, 24, 16).scale(1, .85, 1).translate(x, y, z))), fluff));
   const rain = new InstancedMesh(new CylinderGeometry(.007, .007, .13, 5), standard({ color: '#3f6fa8', roughness: .3 }), DROPS);
   rain.frustumCulled = false;
   const drops = range(DROPS).map(() => ({ x: (random() - .5) * 1.1, z: (random() - .5) * .5, phase: random(), speed: mix(1.1, 1.5, random()) }));
@@ -106,9 +104,10 @@ export function createGloom({ group: body, head, parts }: Crow) {
 
   // loose feathers, copied from the shortest ones on its wing
   const wing = parts.filter(part => part.community === 'rightWing' && part.isSkin);
+  const loose = createMaterial('shell');
   const feathers = range(5).map(i => {
     const source = wing[wing.length - 1 - i * 2].mesh;
-    const mesh = new Mesh(source.geometry, source.material);
+    const mesh = new Mesh(source.geometry, loose);
     mesh.castShadow = true;
     group.add(mesh);
     return { mesh, x: mix(-.75, .85, random()), z: mix(.35, .8, random()), turn: random() * 6 };
@@ -169,6 +168,7 @@ export function createGloom({ group: body, head, parts }: Crow) {
       const t = prefersReducedMotion ? 0 : time;
       const low = amount ? gloom.level / amount : 0;
 
+      head.updateWorldMatrix(true, false);
       head.localToWorld(above.set(.2, .2, 0));
       cloud.position.set(above.x + .05 * Math.sin(t * .8), 2.62 + (1 - low) * .22 + .03 * Math.sin(t * 1.3), above.z);
       cloud.scale.setScalar(shown * mix(.72, 1, low));

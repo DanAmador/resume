@@ -1,15 +1,15 @@
-import { float, mix, normalView, positionLocal, smoothstep, vec3, vec4 } from 'three/tsl';
+import { float, mix, normalView, positionGeometry, smoothstep, vec3, vec4 } from 'three/tsl';
 import {
-  type BufferGeometry, CatmullRomCurve3, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh,
+  type BufferGeometry, CatmullRomCurve3, CylinderGeometry, Group, InstancedMesh, Matrix4,
   MeshBasicNodeMaterial, type MeshPhysicalNodeMaterial, Quaternion, SphereGeometry, TubeGeometry, type Vector3,
 } from 'three/webgpu';
 import { prefersReducedMotion } from '../dom';
 import { clamp, ease, range, vec } from '../math';
 import { toSRGB } from '../screenOutput';
-import type { SplatSource } from '../splats/sampleCrow';
 import { type Crow, NECK } from './assembly';
 import { ball, plate } from './geometry';
-import { createMaterial, cutAway } from './materials';
+import { type BatchPiece, createBatch, createHolder, forPieces, sharedMaterial } from './batch';
+import { baseColorOf, createMaterial, cutAway } from './materials';
 
 const UP = vec(0, 1);
 
@@ -19,7 +19,7 @@ function glow(slit: boolean): MeshPhysicalNodeMaterial {
   material.color.set('#7dff6a'); // the splats read this one
   const facing = smoothstep(.1, .95, normalView.z);
   const green = mix(vec3(.01, .3, .14), vec3(.5, 1, .2), facing);
-  const pupil = slit ? smoothstep(.1, .2, positionLocal.x.abs().add(positionLocal.y.abs().mul(.12))) : float(1);
+  const pupil = slit ? smoothstep(.1, .2, positionGeometry.x.abs().add(positionGeometry.y.abs().mul(.12))) : float(1);
   material.outputNode = vec4(toSRGB(green.mul(pupil)), 1);
   return material;
 }
@@ -78,19 +78,19 @@ function createTesseract() {
 
 /** What the crow grows in another dimension. Its own feathers change in materials.ts and plumage.ts. */
 export function createAlien({ group, head }: Crow) {
-  const solids: SplatSource[] = [];
+  const solids: BatchPiece[] = [];
+  const feather = sharedMaterial('feather');
+  const plainGlow = forPieces(glow(false));
 
   function add(parent: Group, geometry: BufferGeometry, material: MeshPhysicalNodeMaterial, isSkin: boolean) {
-    geometry.setAttribute('rest', geometry.attributes.position); // the feather material asks for it
-    const mesh = new Mesh<BufferGeometry, MeshPhysicalNodeMaterial>(geometry, material);
-    mesh.castShadow = isSkin;
+    const mesh = createHolder(geometry);
     parent.add(mesh);
-    solids.push({ mesh, isSkin });
+    solids.push({ mesh, isSkin, color: isSkin ? baseColorOf('feather') : material.color, drawnWith: material });
     return mesh;
   }
 
   // eyes: three a side and one in the forehead
-  const eyeMaterial = glow(true);
+  const eyeMaterial = forPieces(glow(true));
   function addEye(at: Vector3, facing: Vector3, width: number, height: number, tilt: number) {
     const eye = new Group();
     eye.position.copy(at).sub(NECK);
@@ -112,8 +112,8 @@ export function createAlien({ group, head }: Crow) {
     antenna.position.copy(root).sub(NECK);
     head.add(antenna);
     const curve = new CatmullRomCurve3([vec(0, -.06), vec(-.1, .3, side * .06), vec(-.02, .62, side * .2), vec(.2, .8, side * .34)]);
-    add(antenna, new TubeGeometry(curve, 28, .017, 8), createMaterial('feather'), true);
-    add(antenna, ball(curve.getPoint(1), .055), glow(false), false);
+    add(antenna, new TubeGeometry(curve, 28, .017, 8), feather, true);
+    add(antenna, ball(curve.getPoint(1), .055), plainGlow, false);
     return { antenna, side };
   });
 
@@ -132,7 +132,7 @@ export function createAlien({ group, head }: Crow) {
       const across = 2 * v - 1;
       const halfWidth = (long ? .085 : .055) * Math.sin(Math.PI * (.08 + .92 * u) ** .8) + .003;
       return vec(-.12 * u * u + .02 * across * across, length * u, halfWidth * across);
-    }, 14, 6, .012), createMaterial('feather'), true);
+    }, 14, 6, .012), feather, true);
     return { blade, arm };
   });
 
@@ -140,7 +140,13 @@ export function createAlien({ group, head }: Crow) {
   tesseract.group.position.set(-.02, -1.24 - CUBE_SIZE * 1.9, 0);
   group.add(tesseract.group);
 
+  let wasVisible = true;
+  const { meshes } = createBatch(solids, group);
+  meshes.get(feather)!.castShadow = true;
+
   return {
+    /** What draws it. */
+    meshes: [...meshes.values(), tesseract.group],
     /** Everything the splats copy. */
     solids,
 
@@ -148,9 +154,10 @@ export function createAlien({ group, head }: Crow) {
     update(time: number, amount: number, { eyesClosed, excited }: { eyesClosed: number; excited: number }) {
       const t = prefersReducedMotion ? 0 : time;
       const visible = amount > .001;
-      halo.visible = tesseract.group.visible = visible;
-      for (const { antenna } of antennae) antenna.visible = visible;
-      for (const { group: eye } of eyes) eye.visible = visible;
+      tesseract.group.visible = visible;
+      for (const mesh of meshes.values()) mesh.visible = visible;
+      if (!visible && !wasVisible) return;
+      wasVisible = visible; // one more round, so that everything shrinks away for the splats too
 
       eyes.forEach(({ mesh, size }, i) => {
         const opened = ease(clamp(amount * 2.2 - .7 - i * .06));
