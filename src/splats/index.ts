@@ -3,7 +3,7 @@ import {
   InstancedBufferGeometry, Mesh, type PerspectiveCamera, RGBAFormat,
 } from 'three/webgpu';
 import { sweep } from '../crow/materials';
-import { allPieces, type Piece } from '../crow/partTable';
+import { allPieces, MAX_ROWS, type Piece } from '../crow/partTable';
 import type { Random } from '../math';
 import { breathe } from '../slices';
 import type { Splat } from './cloud';
@@ -80,7 +80,8 @@ export async function createSplats(
   const worker = new Worker(new URL('./depthSort.worker.ts', import.meta.url), { type: 'module' });
   worker.postMessage(data);
   let spare: SortJob | null = {
-    matrices: new Float32Array(allPieces.length * 16), view: new Float32Array(16), eye: [0, 0, 0],
+    matrices: new Float32Array(MAX_ROWS * 16), // later chapters can still add pieces
+    view: new Float32Array(16), eye: [0, 0, 0],
     withLandscape: false, landscapeTurn: 0, land: 0, sweep: 0, isWhole: false,
     order: new Float32Array(splats.length), count: 0,
   };

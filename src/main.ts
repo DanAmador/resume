@@ -308,55 +308,82 @@ function frame(now: number, snap = false, draws = true) {
   renderer.render(scene, camera);
 }
 
-/** Everything after the first chapter, one thing at a time. `pause` runs before each. */
-async function buildChapters(pause: () => Promise<unknown>) {
-  const ready = (...objects: Object3D[]) => isStill ? undefined : warmUp(renderer, scene, camera, objects);
+/** Everything after the first chapter, one thing at a time and the one in view first. */
+async function buildChapters() {
+  let building = 0;
+  const distance = (chapter: number) => Math.abs(chapter - scrollProgress());
+  const pause = () => isStill || distance(building) < 1 ? undefined : new Promise(resolve => setTimeout(resolve, 60));
+  const ready = (...objects: Object3D[]) =>
+    isStill ? undefined : warmUp(renderer, scene, camera, objects, () => distance(building) < 1);
   const probe = (look: Look) => { // a mesh nobody sees, to build the crow's other materials
     const mesh = crow.solids[0].clone();
     mesh.material = crowMaterial(look);
     return mesh;
   };
+  // two chapters need it, whichever comes first
+  let sharedAlien: ReturnType<typeof createAlien> | undefined;
+  const getAlien = () => {
+    if (!sharedAlien) {
+      sharedAlien = createAlien(crow);
+      sharedAlien.update(0, 0, { eyesClosed: 0, excited: 0 });
+    }
+    return sharedAlien;
+  };
 
-  await pause();
-  const newGloom = createGloom(crow);
-  scene.add(newGloom.group);
-  newGloom.update(0, 0, 0, true);
-  await ready(...newGloom.group.children, newGloom.tie);
-  gloom = newGloom;
+  /** By the chapter's column in TRACKS. They must not need each other. */
+  const builders = new Map([
+    [1, async () => {
+      const newGloom = createGloom(crow);
+      scene.add(newGloom.group);
+      newGloom.update(0, 0, 0, true);
+      await ready(...newGloom.group.children, newGloom.tie);
+      gloom = newGloom;
+    }],
+    [2, async () => {
+      const newGraph = await createGraph(crow);
+      newGraph.group.visible = false;
+      await ready(newGraph.group);
+      graph = newGraph;
+    }],
+    [3, async () => {
+      const newPaint = await createPaint(crow, stand.group);
+      await ready(probe('ink'), ...newPaint.outlines, ...stand.inkProbes());
+      paint = newPaint;
+    }],
+    [4, async () => {
+      const { solids } = getAlien();
+      await pause();
+      const newSplats = await createSplats(crow.parts, [
+        { sources: solids, count: isSmallScreen ? 2500 : 5000 },
+      ], random, isSmallScreen ? { crow: 20000, landscape: 18000 } : { crow: 36000, landscape: 34000 });
+      scene.add(newSplats.mesh);
+      await ready(probe('alien'), newSplats.mesh);
+      splats = newSplats;
+    }],
+    [5, async () => {
+      const newAlien = getAlien();
+      await pause();
+      const newField = await createField(isSmallScreen ? 24000 : 80000);
+      newField.group.visible = false;
+      scene.add(newField.group);
+      await ready(probe('alien'), ...newAlien.meshes, newField.soil, newField.wheat);
+      alien = newAlien;
+      field = newField;
+    }],
+  ]);
+  while (builders.size) {
+    // looked up again each time, because people keep scrolling
+    building = [...builders.keys()].reduce((nearest, chapter) => distance(chapter) < distance(nearest) ? chapter : nearest);
+    await pause();
+    await builders.get(building)!();
+    builders.delete(building);
+  }
 
-  await pause();
-  const newGraph = await createGraph(crow);
-  newGraph.group.visible = false;
-  await ready(newGraph.group);
-  graph = newGraph;
-
-  await pause();
-  const newPaint = await createPaint(crow, stand.group);
-  await ready(probe('ink'), ...newPaint.outlines, ...stand.inkProbes());
-  paint = newPaint;
-
-  await pause();
-  const newAlien = createAlien(crow);
-  newAlien.update(0, 0, { eyesClosed: 0, excited: 0 });
-  await pause();
-  const newSplats = await createSplats(crow.parts, [
-    { sources: newAlien.solids, count: isSmallScreen ? 2500 : 5000 },
-  ], random, isSmallScreen ? { crow: 20000, landscape: 18000 } : { crow: 36000, landscape: 34000 });
-  scene.add(newSplats.mesh);
-  await ready(probe('alien'), newSplats.mesh);
-  splats = newSplats;
-
-  await pause();
-  const newField = await createField(isSmallScreen ? 24000 : 80000);
-  newField.group.visible = false;
-  scene.add(newField.group);
-  await ready(...newAlien.meshes, newField.soil, newField.wheat);
-  alien = newAlien;
-  field = newField;
-
+  // the lens looks into all of them
+  if (!gloom || !graph || !paint || !splats || !field) return;
+  building = 0;
   stowaway = createStowaway(stand.group, field.soil);
   scene.add(stowaway.waymarker);
-
   lens = createLens({
     renderer, scene, camera, stand: stand.group, crow, field,
     hidden: [splats.mesh, ...graph.extras, gloom.group, dizzy.gears, ...paint.outlines],
@@ -371,7 +398,7 @@ const poster = byId('poster');
 
 if (isStill) {
   runInOneGo();
-  await buildChapters(async () => {});
+  await buildChapters();
   poster.hidden = true;
   window.still = (opensLens, x, y, now = 0) => {
     if (opensLens) lens?.open();
@@ -402,6 +429,7 @@ if (isStill) {
     showStats?.(performance.now() - started);
     if (frames === 3) poster.classList.add('done');
   });
-  await new Promise(resolve => setTimeout(resolve, 600));
-  await buildChapters(() => new Promise(resolve => setTimeout(resolve, 60)));
+  // let the crow settle, unless the page opened further down and has more to show
+  if (scrollProgress() < .3) await new Promise(resolve => setTimeout(resolve, 600));
+  await buildChapters();
 }

@@ -81,16 +81,31 @@ export interface Loft {
 export function loft(rows: [number, number, number, number][]): Loft {
   const centerCurve = new CatmullRomCurve3(rows.map(([x, y]) => vec(x, y)));
   const radiusCurve = new CatmullRomCurve3(rows.map(([, , vertical, side], i) => vec(vertical, side, i)));
+  // Plates ask for the same few slices over and over, and working one out is the slowest part of building the crow.
+  const slices = new Map<number, { center: Vector3; up: Vector3; vertical: number; side: number }>();
+  const sliceAt = (u: number) => {
+    let slice = slices.get(u);
+    if (!slice) {
+      const tangent = centerCurve.getTangent(clamp(u, .001, .999));
+      const radius = radiusCurve.getPoint(clamp(u));
+      slice = {
+        center: centerCurve.getPoint(clamp(u)),
+        up: vec(-tangent.y, tangent.x),
+        vertical: Math.max(.004, radius.x),
+        side: Math.max(.004, radius.y),
+      };
+      slices.set(u, slice);
+    }
+    return slice;
+  };
+
   return {
     center: u => centerCurve.getPoint(clamp(u)),
     radii: u => radiusCurve.getPoint(clamp(u)),
     surface(u, angle, scale = 1) {
-      const point = centerCurve.getPoint(clamp(u));
-      const tangent = centerCurve.getTangent(clamp(u, .001, .999));
-      const radius = radiusCurve.getPoint(clamp(u));
-      return point
-        .add(vec(-tangent.y, tangent.x).multiplyScalar(Math.max(.004, radius.x) * scale * Math.cos(angle)))
-        .add(vec(0, 0, Math.max(.004, radius.y) * scale * Math.sin(angle)));
+      const { center, up, vertical, side } = sliceAt(u);
+      const height = vertical * scale * Math.cos(angle);
+      return vec(center.x + up.x * height, center.y + up.y * height, side * scale * Math.sin(angle));
     },
   };
 }
@@ -106,7 +121,17 @@ export function rod(from: Vector3, to: Vector3, fromRadius: number, toRadius = f
 export const ball = (center: Vector3, radius: number) =>
   new SphereGeometry(radius, 28, 18).translate(center.x, center.y, center.z);
 
+const gears = new Map<string, BufferGeometry>();
+
+/** Most gears come in pairs, and cutting one is slow, so each size is cut once and copied. */
 export function gear(center: Vector3, radius: number, teeth: number, width: number) {
+  const size = `${radius} ${teeth} ${width}`;
+  const cut = gears.get(size) ?? cutGear(radius, teeth, width);
+  gears.set(size, cut);
+  return new BufferGeometry().copy(cut).translate(center.x, center.y, center.z);
+}
+
+function cutGear(radius: number, teeth: number, width: number): BufferGeometry {
   const shape = new Shape();
   const corners = teeth * 4;
   for (let i = 0; i < corners; i++) {
@@ -128,5 +153,5 @@ export function gear(center: Vector3, radius: number, teeth: number, width: numb
 
   return new ExtrudeGeometry(shape, {
     depth: width, bevelEnabled: true, bevelSize: .006, bevelThickness: .006, bevelSegments: 1, curveSegments: 14,
-  }).translate(0, 0, -width / 2).translate(center.x, center.y, center.z);
+  }).translate(0, 0, -width / 2);
 }

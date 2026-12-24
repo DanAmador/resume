@@ -25,10 +25,11 @@ export function reveal(object: Object3D) {
 /**
  * Builds the shaders of later chapters one by one in the background, so that scrolling to them doesn't stutter.
  * Compiling isn't enough: WebGL drivers finish the job at the first draw, so each is also drawn once, by rehearse().
+ * `inView` tells whether somebody is waiting for them, so it's no time to be gentle.
  */
-export async function warmUp(renderer: WebGPURenderer, scene: Scene, camera: Camera, objects: Object3D[]) {
+export async function warmUp(renderer: WebGPURenderer, scene: Scene, camera: Camera, objects: Object3D[], inView: () => boolean) {
   for (const object of objects) {
-    await pause(120);
+    await pause(inView() ? 0 : 120);
     const restore = reveal(object);
     const compiled = renderer.compileAsync(object, camera, scene);
     restore(); // it has made its list by now

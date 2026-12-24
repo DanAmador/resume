@@ -9,7 +9,7 @@ import { SURFACES, type SurfaceName } from './surfaces';
 const TEXELS = 8;
 const FLOATS = TEXELS * 4;
 /** The crow and the alien's extras need about 300. The texture has to exist before the pieces do. */
-const MAX_ROWS = 340;
+export const MAX_ROWS = 340;
 
 /** Anything with a surface and a matrix to follow. */
 export interface Piece {
