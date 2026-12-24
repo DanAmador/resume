@@ -240,10 +240,14 @@ form.addEventListener('reset', () => {
 
 /* ---------- size, and go ---------- */
 
+/** Half of what the view must span from side to side, at a distance of 1. */
+const HALF_WIDTH = .27;
+
 function resize() {
   renderer.setSize(viewWidth(), viewHeight(), false);
   camera.aspect = viewWidth() / viewHeight();
-  camera.fov = camera.aspect < 1 ? 36 : 28;
+  // wide enough for the crow and its dots, however narrow the window is
+  camera.fov = Math.max(28, 2 * Math.atan(HALF_WIDTH / camera.aspect) * 180 / Math.PI);
   camera.updateProjectionMatrix();
 }
 measureView(canvas);
